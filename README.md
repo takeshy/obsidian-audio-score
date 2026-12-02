@@ -8,13 +8,17 @@ Turn audio in your vault into playable sheet music. Basic Pitch runs on your dev
 
 ## Installation
 
-This plugin targets Obsidian Desktop 1.8.7 or later. Download `main.js`, `manifest.json` and `styles.css` from a release, or build `main.js` locally with the commands below. Place the three files in `<vault>/.obsidian/plugins/audio-score/`, reload Obsidian and enable **Audio Score** in **Settings → Community plugins**.
+Requires Obsidian 1.8.7 or later on desktop or mobile. Download `main.js`, `manifest.json` and `styles.css` from a release, or build `main.js` locally with the commands below. Place the three files in `<vault>/.obsidian/plugins/audio-score/`, reload Obsidian and enable **Audio Score** in **Settings → Community plugins**.
 
 ## Using Audio Score
 
-1. Right-click an audio file in the vault, choose **Open in Audio Score**, and select **Analyze**. To import from your device, run **Audio Score: Open score panel** from a note and select **Load Audio File**.
+1. On desktop, right-click an audio file in the vault, choose **Open in Audio Score**, and select **Analyze**. To import from your device, run **Audio Score: Open score panel** from a note and select **Load Audio File**.
 2. A new `.audioscore` file appears alongside the audio. Click a measure to start playing there. Use **Save MIDI to vault** or **PDF** to export. Device imports save to the vault root. Existing filenames get a numbered suffix.
 3. Open a saved `.audioscore`, `.mid`, or `.midi` directly from the file explorer.
+
+On mobile, open an `.audioscore` or MIDI file from the vault, or choose **Open score or MIDI** in the score panel. You can view the staff, play from any measure, and export MIDI or PDF. Audio transcription and Demucs run on desktop.
+
+Audio Score labels common triads and seventh chords from notes sounding together, using the pitches in the score. Existing chord annotations take precedence. Chord naming works offline and leaves unaccompanied melodies unlabeled.
 
 For piano recordings, select **Piano Transcription**. For a mixed recording, use **Source Separation** to isolate piano, vocals, bass, drums, guitar, or other instruments. Select a stem to listen, save a WAV, or analyze it.
 

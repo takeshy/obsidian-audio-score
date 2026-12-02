@@ -1,7 +1,7 @@
 import * as React from "react";
 import { createRoot, Root } from "react-dom/client";
 import {
-  App, FileView, getLanguage, normalizePath, Notice, Plugin, PluginSettingTab,
+  App, FileView, getLanguage, normalizePath, Notice, Platform, Plugin, PluginSettingTab,
   requestUrl, TFile, WorkspaceLeaf,
 } from "obsidian";
 import modelAssets from "./model-assets.json";
@@ -13,7 +13,7 @@ import { SettingsPanel } from "../ui/SettingsPanel";
 const VIEW = "audio-score-workspace";
 const scoreExtensions = ["audioscore", "mid", "midi"];
 const audioExtensions = ["mp3", "wav", "ogg", "flac", "aac", "m4a", "webm", "wma"];
-const accepted = new Set([...scoreExtensions, ...audioExtensions]);
+const accepted = new Set(Platform.isMobile ? scoreExtensions : [...scoreExtensions, ...audioExtensions]);
 const japanese = () => getLanguage().startsWith("ja");
 
 export default class AudioScorePlugin extends Plugin {
@@ -47,7 +47,7 @@ export default class AudioScorePlugin extends Plugin {
         menu.addItem(item => item.setTitle(openLabel).setIcon("music").onClick(() => this.openScore(file)));
       }
     }));
-    this.addSettingTab(new ScoreSettings(this.app, this));
+    if (!Platform.isMobile) this.addSettingTab(new ScoreSettings(this.app, this));
   }
 
   private async openScore(file: TFile | null) {
@@ -114,7 +114,7 @@ type ScoreAPI = ReturnType<AudioScorePlugin["apiFor"]>;
 function ScoreWorkspace({ api, file }: { api: ScoreAPI; file: TFile | null }) {
   const { score } = useStore();
   return <>
-    <ScorePanel api={api} language={getLanguage()} fileId={file?.path} fileName={file?.name} />
+    <ScorePanel audioAnalysisEnabled={!Platform.isMobile} api={api} language={getLanguage()} fileId={file?.path} fileName={file?.name} />
     {score && <MainView language={getLanguage()} savePdf={api.files.createFile} />}
   </>;
 }

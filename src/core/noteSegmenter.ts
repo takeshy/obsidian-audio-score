@@ -97,6 +97,12 @@ export function fillRests(measures: Measure[], bpm: number, beatsPerMeasure: num
   }
 }
 
+/** Older saved scores may omit rests that occupy positions in the rendered staff. */
+export function ensureRests(score: ScoreData): void {
+  const missing = score.measures.filter(m => !m.notes.some(n => n.midi < 0));
+  fillRests(missing, score.bpm, score.beatsPerMeasure, score.downbeatOffset ?? 0, score.beatUnit);
+}
+
 /** Emit rest notes to fill the gap from `from` to `to` (in seconds). */
 function emitRests(out: DetectedNote[], from: number, to: number, beatDur: number): void {
   let cursor = from;

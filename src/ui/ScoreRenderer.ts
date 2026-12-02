@@ -10,10 +10,9 @@ import {
   ClefType,
   KeySignature,
   Measure,
-  DurationType,
-  DURATION_BEATS,
 } from "../types";
-import { measureSeconds, midiToStaffPosition, getAccidental } from "../core/musicTheory";
+import { ensureRests } from "../core/noteSegmenter";
+import { midiToStaffPosition, getAccidental } from "../core/musicTheory";
 import type { ChordAnnotation } from "../types";
 import { BeatGroup, groupBeats, measuresToText } from "../core/scoreParser";
 
@@ -60,69 +59,6 @@ const DURATION_WIDTH: Record<string, number> = {
 function beatUnits(bg: BeatGroup): number {
   const base = DURATION_WIDTH[bg.durationType] ?? 1.0;
   return bg.dotted ? base * 1.3 : base;
-}
-
-/** Rest duration types, largest first. */
-const REST_TYPES: DurationType[] = ["whole", "half", "quarter", "eighth", "sixteenth", "thirty_second"];
-
-function makeRest(startTime: number, durationSec: number, durationType: DurationType): DetectedNote {
-  return { midi: -1, name: "rest", startTime, duration: durationSec, durationType, dotted: false, frequency: 0, amplitude: 0 };
-}
-
-/**
- * Ensure every measure has rests filling gaps between notes.
- * Skips measures that already contain rests.
- */
-function ensureRests(score: ScoreData): void {
-  const beatDur = 60 / score.bpm;
-  const measureDur = measureSeconds(score.bpm, score.beatsPerMeasure, score.beatUnit);
-  const downbeat = score.downbeatOffset ?? 0;
-
-  for (const measure of score.measures) {
-    // Skip if already has rests
-    if (measure.notes.some((n) => n.midi < 0)) continue;
-
-    const mStart = downbeat + (measure.number - 1) * measureDur;
-    const mEnd = mStart + measureDur;
-    const sorted = [...measure.notes].sort((a, b) => a.startTime - b.startTime);
-    const filled: DetectedNote[] = [];
-    let cursor = mStart;
-    const tol = beatDur * 0.06;
-
-    let i = 0;
-    while (i < sorted.length) {
-      const noteStart = sorted[i].startTime;
-      // Fill gap before this note
-      if (noteStart > cursor + tol) {
-        emitRests(filled, cursor, noteStart, beatDur);
-      }
-      // Collect chord (simultaneous notes)
-      let maxEnd = 0;
-      while (i < sorted.length && Math.abs(sorted[i].startTime - noteStart) < tol) {
-        filled.push(sorted[i]);
-        maxEnd = Math.max(maxEnd, sorted[i].startTime + sorted[i].duration);
-        i++;
-      }
-      cursor = Math.max(cursor, maxEnd);
-    }
-    // Fill gap at end
-    if (mEnd > cursor + tol) {
-      emitRests(filled, cursor, mEnd, beatDur);
-    }
-    measure.notes = filled;
-  }
-}
-
-function emitRests(out: DetectedNote[], from: number, to: number, beatDur: number): void {
-  let cursor = from;
-  const tol = beatDur * 0.06;
-  for (const rt of REST_TYPES) {
-    const dur = DURATION_BEATS[rt] * beatDur;
-    while (cursor + dur <= to + tol) {
-      out.push(makeRest(cursor, dur, rt));
-      cursor += dur;
-    }
-  }
 }
 
 export interface RenderOptions {
@@ -270,8 +206,12 @@ export function renderScore(
     drawScoreHeader(ctx, systems[0].y, renderOpts.width, score, opts.noteColor);
   }
 
+  const chordNames = new Map<string, string>();
+  for (const annotation of opts.chordAnnotations ?? []) {
+    chordNames.set(`${annotation.measureNumber}/${annotation.beatIndex}`, annotation.chordName);
+  }
   for (const system of systems) {
-    renderSystem(ctx, score, system, renderOpts);
+    renderSystem(ctx, score, system, renderOpts, chordNames);
   }
 }
 
@@ -280,6 +220,7 @@ function renderSystem(
   score: ScoreData,
   system: SystemLayout,
   opts: Required<RenderOptions>,
+  chordNames: ReadonlyMap<string, string>,
 ): void {
   const staffTop = system.y;
   const staffLeft = LEFT_MARGIN;
@@ -308,7 +249,6 @@ function renderSystem(
   const numMeasures = system.measures.length;
   const measureWidth = (staffRight - decorEndX) / numMeasures;
 
-  const chordAnns = opts.chordAnnotations ?? [];
   for (let mi = 0; mi < numMeasures; mi++) {
     const measure = system.measures[mi];
     const measureStartX = decorEndX + mi * measureWidth;
@@ -336,14 +276,8 @@ function renderSystem(
       const noteX = measureStartX + BARLINE_GAP + (cumUnits / totalUnits) * noteAreaWidth;
 
       // Draw chord annotation if present
-      if (chordAnns.length > 0) {
-        const ann = chordAnns.find(
-          (a) => a.measureNumber === measure.number && a.beatIndex === beatIdx,
-        );
-        if (ann) {
-          drawChordName(ctx, noteX, staffTop, ann.chordName, opts.noteColor);
-        }
-      }
+      const chordName = chordNames.get(`${measure.number}/${beatIdx}`);
+      if (chordName) drawChordName(ctx, noteX, staffTop, chordName, opts.noteColor);
 
       // Check if this beat group is a rest (all notes have midi < 0)
       const isRest = bg.notes.every((n) => n.midi < 0);

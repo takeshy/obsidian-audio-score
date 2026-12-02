@@ -2,6 +2,8 @@ export interface Translations {
   pluginName: string;
   settingsTitle: string;
   // Score panel
+  openScore: string;
+  mobileHint: string;
   loadFile: string;
   orDragDrop: string;
   analyze: string;
@@ -77,6 +79,8 @@ export interface Translations {
 const en: Translations = {
   pluginName: "Audio Score",
   settingsTitle: "Audio Score Settings",
+  openScore: "Open score or MIDI",
+  mobileHint: "Open an .audioscore or MIDI file. To transcribe audio, use Audio Score on desktop.",
   loadFile: "Load Audio File",
   orDragDrop: "or drag & drop an audio file",
   analyze: "Analyze",
@@ -144,6 +148,8 @@ const en: Translations = {
 const ja: Translations = {
   pluginName: "Audio Score",
   settingsTitle: "Audio Score 設定",
+  openScore: "楽譜・MIDIを開く",
+  mobileHint: "楽譜（.audioscore）またはMIDIを選んでください。音声からの採譜はデスクトップ版で行えます。",
   loadFile: "音声ファイルを読み込む",
   orDragDrop: "または音声ファイルをドラッグ＆ドロップ",
   analyze: "解析",

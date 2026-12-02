@@ -68,7 +68,7 @@ export interface KeySignature {
   accidentals: number;
 }
 
-/** Chord annotation from AI analysis */
+/** Chord symbol at a rendered beat group */
 export interface ChordAnnotation {
   measureNumber: number;
   beatIndex: number;
@@ -91,7 +91,7 @@ export interface ScoreData {
   measures: Measure[];
   /** Total duration in seconds */
   totalDuration: number;
-  /** Chord annotations (optional, from AI analysis) */
+  /** Chord annotations (optional) */
   chordAnnotations?: ChordAnnotation[];
   /** Downbeat offset in seconds (time of the first beat) */
   downbeatOffset?: number;
