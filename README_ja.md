@@ -1,0 +1,35 @@
+# Audio Score for Obsidian
+
+Vault 内の音声から五線譜を作成し、小節をクリックして再生できます。Basic Pitch はモデルを同梱しているためオフラインで採譜できます。MIDI の読み込み、MIDI・PDF への書き出しにも対応しています。
+
+[English](README.md)
+
+![Obsidian の譜面タブと Vault に保存した音声・MIDI・PDF](docs/images/obsidian-score.png)
+
+## インストール
+
+対象は Obsidian デスクトップ版 1.8.7 以降です。リリースの `main.js`、`manifest.json`、`styles.css` を使うか、下記の手順で `main.js` をビルドします。3ファイルを `<Vault>/.obsidian/plugins/audio-score/` に置き、Obsidian を再読み込みして **設定 → コミュニティプラグイン** から **Audio Score** を有効にします。
+
+## 使い方
+
+1. Vault の音声ファイルを右クリックして **Audio Score で開く → 解析** を選びます。端末から取り込む場合は、ノートを開いた状態でコマンド **Audio Score: 楽譜パネルを開く** を実行し、**音声ファイルを読み込む** を選びます。
+2. 音声と同じフォルダーに `.audioscore` が保存されます。小節をクリックするとその位置から再生できます。**MIDI を Vault に保存** または **PDF** で書き出せます。端末から取り込んだ場合の保存先は Vault 直下です。同名ファイルがある場合は連番が付きます。
+3. 保存した `.audioscore`、`.mid`、`.midi` はファイル一覧から直接開けます。
+
+ピアノの録音には **Piano Transcription** を選べます。複数の楽器が入った音源は **音源分離** を実行し、ピアノ・ボーカル・ベース・ドラム・ギター・その他からパートを選んで、試聴、WAV 保存、採譜ができます。
+
+## 外部通信とモデル
+
+Basic Pitch、譜面表示、MIDI・PDF 出力はオフラインで利用できます。音声は端末内で処理します。オプションのピアノモデル（約134 MB）、Demucs モデル（約63 MB）、Demucs の JavaScript・WASM は Google Cloud Storage から取得して IndexedDB にキャッシュします。ピアノ採譜は使用時に jsDelivr から ONNX Runtime Web を読み込みます。長い録音や並列処理では多くのメモリを使用します。
+
+プラグイン本体のライセンスは MIT です。モデルとライブラリの作者・ライセンスは [英語版 README](README.md#network-use-and-attribution) を参照してください。
+
+## 開発
+
+```sh
+npm ci
+npm test
+npm run build
+```
+
+`main.js` はリポジトリ直下に生成されます。`npm run dev` で変更を監視できます。KiokuFlow 版は [hub-audio-score](https://github.com/takeshy/hub-audio-score) にあります。

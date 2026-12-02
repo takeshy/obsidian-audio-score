@@ -1,0 +1,35 @@
+{
+  "name": "obsidian-audio-score",
+  "version": "0.1.0",
+  "description": "Transcribe audio, view sheet music, and export MIDI and PDF in your vault.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs --watch",
+    "build": "tsc --noEmit --skipLibCheck && node esbuild.config.mjs",
+    "test": "vitest run"
+  },
+  "keywords": [
+    "obsidian",
+    "audio",
+    "sheet-music",
+    "midi"
+  ],
+  "author": "takeshy",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "esbuild": "^0.28.1",
+    "obsidian": "^1.12.3",
+    "typescript": "^5.0.0",
+    "vitest": "^4.1.10"
+  },
+  "dependencies": {
+    "@spotify/basic-pitch": "^1.0.1",
+    "jspdf": "^4.2.1",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "@tensorflow/tfjs": "3.21.0"
+  }
+}

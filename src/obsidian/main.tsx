@@ -1,0 +1,174 @@
+import * as React from "react";
+import { createRoot, Root } from "react-dom/client";
+import {
+  App, FileView, getLanguage, normalizePath, Notice, Plugin, PluginSettingTab,
+  requestUrl, TFile, WorkspaceLeaf,
+} from "obsidian";
+import modelAssets from "./model-assets.json";
+import { ScoreStoreContext, createScoreStore, useStore } from "../store";
+import { MainView } from "../ui/MainView";
+import { ScorePanel } from "../ui/ScorePanel";
+import { SettingsPanel } from "../ui/SettingsPanel";
+
+const VIEW = "audio-score-workspace";
+const scoreExtensions = ["audioscore", "mid", "midi"];
+const audioExtensions = ["mp3", "wav", "ogg", "flac", "aac", "m4a", "webm", "wma"];
+const accepted = new Set([...scoreExtensions, ...audioExtensions]);
+const japanese = () => getLanguage().startsWith("ja");
+
+export default class AudioScorePlugin extends Plugin {
+  private settingsListeners = new Set<(settings: unknown) => void>();
+  readonly storage = {
+    get: async (key: string) => (await this.loadData())?.[key],
+    set: async (key: string, value: unknown) => {
+      await this.saveData({ ...await this.loadData(), [key]: value });
+      if (key === "analysisSettings") {
+        for (const listener of this.settingsListeners) listener(value);
+      }
+      new Notice(japanese() ? "設定を保存しました。" : "Settings saved.");
+    },
+  };
+
+  onload() {
+    this.registerView(VIEW, leaf => new ScoreView(leaf, this));
+    for (const extension of scoreExtensions) {
+      // Another plugin may already own one of the MIDI extensions.
+      try { this.registerExtensions([extension], VIEW); }
+      catch (error) { console.warn(`Audio Score: .${extension} association unavailable`, error); }
+    }
+    const openLabel = japanese() ? "Audio Score で開く" : "Open in Audio Score";
+    this.addCommand({
+      id: "open", name: japanese() ? "楽譜パネルを開く" : "Open score panel",
+      callback: () => this.openScore(this.app.workspace.getActiveFile()),
+    });
+    this.addRibbonIcon("music", "Audio Score", () => this.openScore(this.app.workspace.getActiveFile()));
+    this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
+      if (file instanceof TFile && accepted.has(file.extension.toLowerCase())) {
+        menu.addItem(item => item.setTitle(openLabel).setIcon("music").onClick(() => this.openScore(file)));
+      }
+    }));
+    this.addSettingTab(new ScoreSettings(this.app, this));
+  }
+
+  private async openScore(file: TFile | null) {
+    const path = file && accepted.has(file.extension.toLowerCase()) ? file.path : undefined;
+    const workspace = this.app.workspace;
+    const existing = workspace.getLeavesOfType(VIEW).find(leaf => leaf.getViewState().state?.file === path);
+    if (existing) {
+      await workspace.revealLeaf(existing);
+      workspace.setActiveLeaf(existing, { focus: true });
+      return;
+    }
+    await workspace.getLeaf("tab").setViewState({ type: VIEW, state: { file: path }, active: true });
+  }
+
+  apiFor(source: TFile | null) {
+    const { vault } = this.app;
+    const requireFile = (path: string) => {
+      const file = vault.getFileByPath(path);
+      if (!file) throw new Error(`File not found: ${path}`);
+      return file;
+    };
+    const createFile = async (name: string, data: string | ArrayBuffer) => {
+      const folder = source?.parent?.path ?? "/";
+      const filename = name.replace(/[\\/:*?"<>|]/g, "_");
+      const dot = filename.lastIndexOf(".");
+      for (let index = 0; ; index++) {
+        const suffix = index ? ` (${index})` : "";
+        const path = normalizePath(`${folder}/${filename.slice(0, dot)}${suffix}${filename.slice(dot)}`);
+        if (vault.getAbstractFileByPath(path)) continue;
+        try {
+          const file = typeof data === "string"
+            ? await vault.create(path, data) : await vault.createBinary(path, data);
+          new Notice(japanese() ? `${file.path} に保存しました。` : `Saved to ${file.path}`);
+          return { id: file.path, name: file.name };
+        } catch (error) {
+          if (!vault.getAbstractFileByPath(path)) throw error;
+        }
+      }
+    };
+    return {
+      storage: this.storage,
+      onSettingsChange: (listener: (settings: unknown) => void) => {
+        this.settingsListeners.add(listener);
+        return () => { this.settingsListeners.delete(listener); };
+      },
+      files: {
+        createFile,
+        readBinary: (path: string) => vault.readBinary(requireFile(path)),
+        readFile: (path: string) => vault.read(requireFile(path)),
+      },
+      assets: {
+        async fetch(name: string) {
+          const asset = modelAssets.find(entry => entry.name === name);
+          if (!asset) throw new Error(`Unknown model asset: ${name}`);
+          return (await requestUrl(asset.url)).arrayBuffer;
+        },
+      },
+    };
+  }
+}
+
+type ScoreAPI = ReturnType<AudioScorePlugin["apiFor"]>;
+
+function ScoreWorkspace({ api, file }: { api: ScoreAPI; file: TFile | null }) {
+  const { score } = useStore();
+  return <>
+    <ScorePanel api={api} language={getLanguage()} fileId={file?.path} fileName={file?.name} />
+    {score && <MainView language={getLanguage()} savePdf={api.files.createFile} />}
+  </>;
+}
+
+class ScoreView extends FileView {
+  private root?: Root;
+  constructor(leaf: WorkspaceLeaf, private plugin: AudioScorePlugin) {
+    super(leaf);
+    this.allowNoFile = true;
+  }
+
+  getViewType() { return VIEW; }
+  getDisplayText() { return this.file?.basename || "Audio Score"; }
+  getIcon() { return "music"; }
+  canAcceptExtension(extension: string) { return accepted.has(extension.toLowerCase()); }
+
+  protected async onOpen() {
+    this.contentEl.addClass("audio-score-workspace");
+    this.mount(null);
+    this.registerEvent(this.app.vault.on("modify", file => {
+      if (file === this.file && file instanceof TFile) this.mount(file);
+    }));
+  }
+  async onLoadFile(file: TFile) { this.mount(file); }
+  async onRename(file: TFile) { this.mount(file); }
+  async onUnloadFile() { this.clearRoot(); }
+  protected async onClose() { this.clearRoot(); }
+
+  private mount(file: TFile | null) {
+    this.clearRoot();
+    const root = this.root = createRoot(this.contentEl);
+    root.render(<ScoreStoreContext.Provider value={createScoreStore()}>
+      <ScoreWorkspace api={this.plugin.apiFor(file)} file={file} />
+    </ScoreStoreContext.Provider>);
+  }
+
+  private clearRoot() {
+    this.root?.unmount();
+    this.root = undefined;
+  }
+}
+
+class ScoreSettings extends PluginSettingTab {
+  private root?: Root;
+  constructor(app: App, private audioScore: AudioScorePlugin) {
+    super(app, audioScore);
+  }
+  display() {
+    this.hide();
+    this.root = createRoot(this.containerEl);
+    this.root.render(<SettingsPanel api={this.audioScore} language={getLanguage()} />);
+  }
+  hide() {
+    this.root?.unmount();
+    this.root = undefined;
+  }
+}

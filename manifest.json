@@ -1,0 +1,9 @@
+{
+  "id": "audio-score",
+  "name": "Audio Score",
+  "version": "0.1.0",
+  "minAppVersion": "1.8.7",
+  "author": "takeshy",
+  "description": "Transcribe audio, view sheet music, and export MIDI and PDF in your vault.",
+  "isDesktopOnly": true
+}
