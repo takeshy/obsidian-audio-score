@@ -22,13 +22,14 @@ import {
   KeySignature,
   ClefType,
 } from "../types";
-import { midiToFrequency } from "./musicTheory";
+import { measureSeconds, midiToFrequency } from "./musicTheory";
 
 /** Read the persisted score format before passing it to the renderer or player. */
 export function parseAudioScore(json: string): ScoreData {
   const score: ScoreData = JSON.parse(json);
   if (!score?.key || !Number.isFinite(score.bpm) || score.bpm <= 0 ||
       !Number.isFinite(score.totalDuration) || !Number.isFinite(score.beatsPerMeasure) ||
+      score.beatsPerMeasure <= 0 || (score.beatUnit != null && (!Number.isFinite(score.beatUnit) || score.beatUnit <= 0)) ||
       !Array.isArray(score.measures) ||
       !score.measures.every(m => Number.isFinite(m?.number) && Array.isArray(m.notes) &&
         m.notes.every(n => Number.isInteger(n?.midi) && n.midi >= -1 && n.midi <= 127 &&
@@ -37,6 +38,7 @@ export function parseAudioScore(json: string): ScoreData {
         !score.chordAnnotations.every(chord => typeof chord?.chordName === "string")))) {
     throw new Error("Invalid Audio Score file.");
   }
+  score.beatUnit ??= 4;
   return score;
 }
 
@@ -243,8 +245,8 @@ export function parseScoreText(text: string): ScoreData | null {
 
   // Parse measures
   const measures: Measure[] = [];
-  const beatDuration = 60 / bpm;
-  const measureDuration = beatDuration * beatsPerMeasure;
+  if (bpm <= 0 || beatsPerMeasure <= 0 || beatUnit <= 0) return null;
+  const measureDuration = measureSeconds(bpm, beatsPerMeasure, beatUnit);
   let hasMeasures = false;
 
   for (const line of lines) {

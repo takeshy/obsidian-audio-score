@@ -153,3 +153,46 @@ describe("MIDI import", () => {
     expect(imported.beatUnit).toBe(8);
   });
 });
+
+
+function trackFile(events: number[]): Uint8Array {
+  const track = [...events, 0, 0xff, 0x2f, 0];
+  return Uint8Array.from([
+    77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96,
+    77, 84, 114, 107, 0, 0, 0, track.length, ...track,
+  ]);
+}
+
+describe("MIDI timing and channel regressions", () => {
+  it("starts bar two after six eighths in 6/8", () => {
+    const score = parseMidi(trackFile([
+      0, 0xff, 0x58, 4, 6, 3, 24, 8,
+      0, 0x90, 60, 64, 96, 0x80, 60, 0,
+      0x81, 64, 0x90, 62, 64, 48, 0x80, 62, 0,
+    ]));
+    expect(score.measures.map(m => m.notes.filter(n => n.midi >= 0).map(n => n.name)))
+      .toEqual([["C4"], ["D4"]]);
+  });
+
+  it("preserves simultaneous same-pitch notes on separate channels and opening rests", () => {
+    const original = parseMidi(trackFile([
+      96, 0x90, 60, 70, 48, 0x91, 60, 90,
+      48, 0x80, 60, 0, 48, 0x91, 60, 0,
+    ]));
+    for (const score of [original, parseMidi(exportScoreToMidi(original))]) {
+      const notes = score.measures.flatMap(m => m.notes).filter(n => n.midi >= 0);
+      expect(notes.map(n => [n.channel, n.startTime, n.duration]))
+        .toEqual([[0, 0.5, 0.5], [1, 0.75, 0.5]]);
+      expect(score.measures[0].notes[0].midi).toBe(-1);
+    }
+  });
+
+  it("exports tracks larger than the function argument limit", () => {
+    const score = makeScore();
+    const note = score.measures[0].notes[0];
+    score.measures[0].notes = Array.from({ length: 20000 }, (_, i) => ({ ...note, startTime: i / 2 }));
+    const bytes = exportScoreToMidi(score);
+    expect(new DataView(bytes.buffer).getUint32(18)).toBe(bytes.length - 22);
+    expect(bytes.length).toBeGreaterThan(160000);
+  });
+});

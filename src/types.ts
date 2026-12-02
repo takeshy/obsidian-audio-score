@@ -8,6 +8,8 @@ export type DetectorType = "basic_pitch" | "piano_transcription";
 export interface DetectedNote {
   /** MIDI note number (0-127, -1 = rest) */
   midi: number;
+  /** MIDI channel for imported notes (0–15). */
+  channel?: number;
   /** Note name (e.g. "C4", "F#5") */
   name: string;
   /** Start time in seconds */

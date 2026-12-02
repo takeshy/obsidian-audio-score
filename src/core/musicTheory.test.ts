@@ -3,6 +3,7 @@ import {
   frequencyToMidi,
   midiToFrequency,
   midiToNoteName,
+  midiToStaffPosition,
   pitchClass,
   detectBPM,
   quantizeDuration,
@@ -11,7 +12,8 @@ import {
   detectDownbeatOffset,
   quantizeStartTimes,
 } from "./musicTheory";
-import { DetectedNote } from "../types";
+import { buildScoreFromNotes } from "./noteSegmenter";
+import { DEFAULT_SETTINGS, DetectedNote } from "../types";
 
 describe("frequencyToMidi / midiToFrequency", () => {
   it("A4 = 440Hz = MIDI 69", () => {
@@ -211,4 +213,17 @@ describe("quantizeStartTimes", () => {
     expect(result[0].startTime).toBeCloseTo(0.0625, 5);  // rounds to 1st 32nd
     expect(result[1].startTime).toBeCloseTo(0.5, 5);     // rounds to 0.5
   });
+});
+
+
+it("uses the B staff position for B-flat in a flat key", () => {
+  expect(midiToStaffPosition(70, true)).toBe(midiToStaffPosition(71));
+  expect(midiToStaffPosition(70)).toBe(midiToStaffPosition(69));
+});
+
+it("uses the last sounding note end for polyphonic scores", () => {
+  const score = buildScoreFromNotes([
+    { ...makeNote(0), duration: 2 }, { ...makeNote(0.5, 64), duration: 0.25 },
+  ], { ...DEFAULT_SETTINGS, bpmOverride: 120 });
+  expect(score.totalDuration).toBe(2);
 });

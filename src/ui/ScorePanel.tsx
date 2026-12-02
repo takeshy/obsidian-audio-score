@@ -89,6 +89,7 @@ export function ScorePanel({ api, language, fileId: activeFileId, fileName: acti
   // Demucs state: all 6 stems cached after a single separateAll() run
   const demucsBufferRef = React.useRef<AudioBuffer | null>(null);
   const stemBuffers = React.useRef<Map<StemName, AudioBuffer>>(new Map());
+  const [scoreStem, setScoreStem] = React.useState<StemName | null>(null);
   const [demucsStem, setDemucsStem] = React.useState<StemName | null>(null);
   const [demucsDone, setDemucsDone] = React.useState(false);
   const [demucsWorkers, setDemucsWorkers] = React.useState(DEFAULT_NUM_WORKERS);
@@ -160,6 +161,7 @@ export function ScorePanel({ api, language, fileId: activeFileId, fileName: acti
         }
         if (cancelled) return;
         setScore(parsed);
+        setScoreStem(null);
         setChordAnnotations(parsed.chordAnnotations ?? []);
         setFileName(activeFileName);
         setPhase("done");
@@ -290,7 +292,7 @@ export function ScorePanel({ api, language, fileId: activeFileId, fileName: acti
         setProgress({ stage: "loading_model", percent: 10 });
         notes = await detectPitchBasicPitch(
           analysisBuffer,
-          (pct) => setProgress({ stage: "pitch", percent: 10 + pct * 75 }),
+          (pct) => setProgress({ stage: "pitch", percent: 10 + pct * 0.75 }),
           settings.onsetThreshold,
           settings.frameThreshold,
         );
@@ -304,6 +306,7 @@ export function ScorePanel({ api, language, fileId: activeFileId, fileName: acti
 
       setProgress({ stage: "done", percent: 100 });
       setScore(scoreData);
+      setScoreStem(demucsStem);
       setChordAnnotations([]);
       setPhase("done");
 
@@ -315,7 +318,7 @@ export function ScorePanel({ api, language, fileId: activeFileId, fileName: acti
       setError(`${i.errorAnalysis}: ${msg}`);
       setPhase("error");
     }
-  }, [settings, bpmInput, i, api, saveScoreToVault, ensureAudioDecoded]);
+  }, [settings, bpmInput, i, api, demucsStem, saveScoreToVault, ensureAudioDecoded]);
 
   /**
    * Run Demucs separateAll to get all 6 stems at once.
@@ -383,6 +386,7 @@ export function ScorePanel({ api, language, fileId: activeFileId, fileName: acti
               const { parseMidi } = await import("../core/midiImport");
               const parsed = parseMidi(new Uint8Array(buf));
               setScore(parsed);
+              setScoreStem(null);
               setChordAnnotations([]);
               setFileName(file.name);
               setPhase("done");
@@ -451,15 +455,15 @@ export function ScorePanel({ api, language, fileId: activeFileId, fileName: acti
     const { exportScoreToMidi } = require("../core/midiExport");
     const midiData: Uint8Array = exportScoreToMidi(score);
     const baseName = fileName ? fileName.replace(/\.[^.]+$/, "") : "score";
-    const stemSuffix = demucsStem ? `_${demucsStem}` : "";
+    const stemSuffix = scoreStem ? `_${scoreStem}` : "";
     return { midiData, name: `${baseName}${stemSuffix}.mid` };
-  }, [score, fileName, demucsStem]);
+  }, [score, fileName, scoreStem]);
 
   const saveMidi = React.useCallback(async () => {
-    const result = buildMidi();
-    if (!result) return;
-    showExportSuccess(i.midiSaving);
     try {
+      const result = buildMidi();
+      if (!result) return;
+      showExportSuccess(i.midiSaving);
       const buf = result.midiData.buffer.slice(result.midiData.byteOffset, result.midiData.byteOffset + result.midiData.byteLength) as ArrayBuffer;
       await api.files.createFile(result.name, buf);
       showExportSuccess(i.midiExportSuccess);
@@ -629,6 +633,7 @@ export function ScorePanel({ api, language, fileId: activeFileId, fileName: acti
                         <button
                           key={stem}
                           className={`audio-score-stem-btn${demucsStem === stem ? " is-selected" : ""}`}
+                          disabled={phase === "analyzing"}
                           onClick={() => {
                             setDemucsStem(stem);
                             demucsBufferRef.current = stemBuffers.current.get(stem) ?? null;

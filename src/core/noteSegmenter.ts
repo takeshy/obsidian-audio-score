@@ -18,6 +18,7 @@ import {
   detectKey,
   chooseClef,
   splitIntoMeasures,
+  measureSeconds,
   detectDownbeatOffset,
   quantizeStartTimes,
 } from "./musicTheory";
@@ -53,9 +54,9 @@ const REST_TYPES: DurationType[] = ["whole", "half", "quarter", "eighth", "sixte
  * Fill gaps between notes (and at measure start/end) with rest notes.
  * Mutates measure.notes in place.
  */
-function fillRests(measures: Measure[], bpm: number, beatsPerMeasure: number, downbeatOffset: number): void {
+export function fillRests(measures: Measure[], bpm: number, beatsPerMeasure: number, downbeatOffset: number, beatUnit: number): void {
   const beatDur = 60 / bpm;
-  const measureDur = beatDur * beatsPerMeasure;
+  const measureDur = measureSeconds(bpm, beatsPerMeasure, beatUnit);
 
   for (const measure of measures) {
     const measureStart = downbeatOffset + (measure.number - 1) * measureDur;
@@ -167,12 +168,11 @@ export function buildScoreFromNotes(
   const clef = chooseClef(midiNotes);
 
   // Split into measures and fill gaps with rests
-  const measures = splitIntoMeasures(filtered, bpm, settings.beatsPerMeasure, downbeatOffset);
-  fillRests(measures, bpm, settings.beatsPerMeasure, downbeatOffset);
+  const measures = splitIntoMeasures(filtered, bpm, settings.beatsPerMeasure, downbeatOffset, settings.beatUnit);
+  fillRests(measures, bpm, settings.beatsPerMeasure, downbeatOffset, settings.beatUnit);
 
   // Total duration
-  const lastNote = filtered[filtered.length - 1];
-  const totalDuration = lastNote.startTime + lastNote.duration;
+  const totalDuration = filtered.reduce((end, note) => Math.max(end, note.startTime + note.duration), 0);
 
   return {
     bpm,

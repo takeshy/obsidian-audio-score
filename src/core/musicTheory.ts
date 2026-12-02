@@ -273,19 +273,25 @@ export function quantizeStartTimes(
   });
 }
 
-/**
- * Split notes into measures based on BPM and time signature.
- */
+/** Score tempo is always measured in quarter notes per minute. */
+export function measureSeconds(bpm: number, numerator: number, denominator: number): number {
+  if (![bpm, numerator, denominator].every(value => Number.isFinite(value) && value > 0)) {
+    throw new Error("Invalid tempo or time signature");
+  }
+  return (60 / bpm) * numerator * (4 / denominator);
+}
+
+/** Split notes into measures based on BPM and time signature. */
 export function splitIntoMeasures(
   notes: DetectedNote[],
   bpm: number,
   beatsPerMeasure: number,
   downbeatOffset: number = 0,
+  beatUnit: number = 4,
 ): Measure[] {
   if (notes.length === 0) return [];
 
-  const beatDuration = 60 / bpm;
-  const measureDuration = beatDuration * beatsPerMeasure;
+  const measureDuration = measureSeconds(bpm, beatsPerMeasure, beatUnit);
   const measures: Measure[] = [];
 
   let currentMeasure: DetectedNote[] = [];
@@ -324,7 +330,7 @@ export function splitIntoMeasures(
  * Returns the number of staff lines/spaces from middle C.
  * Positive = above, negative = below.
  */
-export function midiToStaffPosition(midi: number): number {
+export function midiToStaffPosition(midi: number, useFlats = false): number {
   // Returns diatonic position relative to C4 (middle C = 0).
   // Each step is one diatonic note (line or space).
   // Treble clef: top line F5 = 10, bottom line E4 = 2
@@ -332,7 +338,9 @@ export function midiToStaffPosition(midi: number): number {
   const octave = Math.floor(midi / 12) - 1;
   const noteIndex = midi % 12;
 
-  const chromaticToDiatonic = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+  const chromaticToDiatonic = useFlats
+    ? [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6]
+    : [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
   const diatonicStep = chromaticToDiatonic[noteIndex];
 
   return (octave - 4) * 7 + diatonicStep;

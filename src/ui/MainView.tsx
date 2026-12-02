@@ -8,6 +8,7 @@ import { useStore } from "../store";
 import { renderScore, calculateSize, hitTestMeasure, RenderOptions } from "./ScoreRenderer";
 import { exportScorePdf } from "./pdfExport";
 import { t } from "../i18n";
+import { measureSeconds } from "../core/musicTheory";
 import { playScore } from "../core/player";
 
 interface MainViewProps {
@@ -46,8 +47,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
       if (highlightMeasure !== 0) setHighlightMeasure(0);
       return;
     }
-    const beatDuration = 60 / score.bpm;
-    const measureDuration = beatDuration * score.beatsPerMeasure;
+    const measureDuration = measureSeconds(score.bpm, score.beatsPerMeasure, score.beatUnit);
     const downbeat = score.downbeatOffset ?? 0;
     let prevMeasure = -1;
     let rafId = 0;

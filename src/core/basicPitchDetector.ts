@@ -70,9 +70,10 @@ export async function detectPitchBasicPitch(
 
   const numSegments = Math.ceil(mono.length / SEGMENT_SAMPLES);
 
-  const segmentPromises = Array.from({ length: numSegments }, async (_, seg) => {
+  const notes: DetectedNote[] = [];
+  for (let seg = 0; seg < numSegments; seg++) {
     const start = seg * SEGMENT_SAMPLES;
-    const chunk = mono.slice(start, start + SEGMENT_SAMPLES);
+    const chunk = mono.subarray(start, start + SEGMENT_SAMPLES);
     const timeOffsetSec = start / TARGET_SR;
 
     const frames: number[][] = [];
@@ -87,7 +88,7 @@ export async function detectPitchBasicPitch(
         contours.push(...c);
       },
       (percent: number) => {
-        onProgress?.((seg + percent / 100) / numSegments * 100);
+        onProgress?.((seg + percent) / numSegments * 100);
       },
     );
 
@@ -96,18 +97,18 @@ export async function detectPitchBasicPitch(
       outputToNotesPoly(frames, onsets, onsetThreshold, frameThreshold, minNoteLength),
     );
 
-    return noteFramesToTime(notesPoly).map((n) => ({
-      midi: n.pitchMidi,
-      name: midiToNoteName(n.pitchMidi),
-      startTime: n.startTimeSeconds + timeOffsetSec,
-      duration: n.durationSeconds,
-      durationType: "quarter" as const,
-      dotted: false,
-      frequency: midiToFrequency(n.pitchMidi),
-      amplitude: n.amplitude,
-    }));
-  });
-
-  const segmentResults = await Promise.all(segmentPromises);
-  return segmentResults.flat();
+    for (const n of noteFramesToTime(notesPoly)) {
+      notes.push({
+        midi: n.pitchMidi,
+        name: midiToNoteName(n.pitchMidi),
+        startTime: n.startTimeSeconds + timeOffsetSec,
+        duration: n.durationSeconds,
+        durationType: "quarter" as const,
+        dotted: false,
+        frequency: midiToFrequency(n.pitchMidi),
+        amplitude: n.amplitude,
+      });
+    }
+  }
+  return notes;
 }

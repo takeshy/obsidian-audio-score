@@ -13,7 +13,7 @@ import {
   DurationType,
   DURATION_BEATS,
 } from "../types";
-import { midiToStaffPosition, getAccidental } from "../core/musicTheory";
+import { measureSeconds, midiToStaffPosition, getAccidental } from "../core/musicTheory";
 import type { ChordAnnotation } from "../types";
 import { BeatGroup, groupBeats, measuresToText } from "../core/scoreParser";
 
@@ -75,7 +75,7 @@ function makeRest(startTime: number, durationSec: number, durationType: Duration
  */
 function ensureRests(score: ScoreData): void {
   const beatDur = 60 / score.bpm;
-  const measureDur = beatDur * score.beatsPerMeasure;
+  const measureDur = measureSeconds(score.bpm, score.beatsPerMeasure, score.beatUnit);
   const downbeat = score.downbeatOffset ?? 0;
 
   for (const measure of score.measures) {
@@ -161,7 +161,7 @@ function computeTopMargin(score: ScoreData, baseTopMargin: number): number {
   for (const measure of score.measures) {
     for (const note of measure.notes) {
       if (note.midi < 0) continue;
-      const y = noteToY(note.midi, 0, score.clef);
+      const y = noteToY(note.midi, 0, score.clef, score.key);
       if (y < minNoteY) minNoteY = y;
     }
   }
@@ -355,7 +355,7 @@ function renderSystem(
           drawNoteHead_full(ctx, noteX, staffTop, note, score.clef, score.key, opts.noteColor);
         }
         // Draw a single shared stem/flags/dot for the beat group
-        drawStemForGroup(ctx, noteX, staffTop, bg, score.clef, opts.noteColor);
+        drawStemForGroup(ctx, noteX, staffTop, bg, score.clef, score.key, opts.noteColor);
       }
       cumUnits += beatUnits(bg);
     }
@@ -550,8 +550,8 @@ function drawTimeSignature(
 }
 
 /** Convert a note's MIDI to Y coordinate on staff. */
-function noteToY(midi: number, staffTop: number, clef: ClefType): number {
-  const pos = midiToStaffPosition(midi);
+function noteToY(midi: number, staffTop: number, clef: ClefType, key: KeySignature): number {
+  const pos = midiToStaffPosition(midi, key.accidentals < 0);
   if (clef === "treble") {
     return staffTop + (10 - pos) * (STAFF_LINE_SPACING / 2);
   }
@@ -571,7 +571,7 @@ function drawNoteHead_full(
 ): void {
   if (note.midi < 0) return;
 
-  const y = noteToY(note.midi, staffTop, clef);
+  const y = noteToY(note.midi, staffTop, clef, key);
 
   drawLedgerLines(ctx, x, y, staffTop, color);
 
@@ -591,12 +591,13 @@ function drawStemForGroup(
   staffTop: number,
   bg: BeatGroup,
   clef: ClefType,
+  key: KeySignature,
   color: string
 ): void {
   const validNotes = bg.notes.filter((n) => n.midi >= 0);
   if (validNotes.length === 0) return;
 
-  const ys = validNotes.map((n) => noteToY(n.midi, staffTop, clef));
+  const ys = validNotes.map((n) => noteToY(n.midi, staffTop, clef, key));
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
   const avgY = (minY + maxY) / 2;

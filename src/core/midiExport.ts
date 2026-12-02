@@ -88,18 +88,15 @@ export function exportScoreToMidi(score: ScoreData): Uint8Array {
 
   // Convert notes to MIDI events
   const beatDuration = 60 / score.bpm;
-  const measureDuration = beatDuration * score.beatsPerMeasure;
   const downbeat = score.downbeatOffset ?? 0;
 
   for (const measure of score.measures) {
-    const measureStart = downbeat + (measure.number - 1) * measureDuration;
-
     for (const note of measure.notes) {
       if (note.midi < 0) continue; // skip rests
 
       const noteStartSec = note.startTime;
       const beats = DURATION_BEATS[note.durationType] * (note.dotted ? 1.5 : 1);
-      const noteDurationSec = beats * beatDuration;
+      const channel = note.channel ?? 0;
 
       const startTick = Math.round(
         ((noteStartSec - downbeat) / beatDuration) * TICKS_PER_QUARTER,
@@ -111,16 +108,16 @@ export function exportScoreToMidi(score: ScoreData): Uint8Array {
         ? Math.max(1, Math.min(127, Math.round(note.amplitude * 127)))
         : 80;
 
-      // Note On (channel 0)
+      // Note On
       events.push({
         absoluteTick: Math.max(0, startTick),
-        data: [0x90, note.midi, velocity],
+        data: [0x90 | channel, note.midi, velocity],
       });
 
-      // Note Off (channel 0)
+      // Note Off
       events.push({
         absoluteTick: Math.max(0, startTick + durationTicks),
-        data: [0x80, note.midi, 0],
+        data: [0x80 | channel, note.midi, 0],
       });
     }
   }
@@ -128,8 +125,8 @@ export function exportScoreToMidi(score: ScoreData): Uint8Array {
   // Sort by absolute tick, then Note Off before Note On at same tick
   events.sort((a, b) => {
     if (a.absoluteTick !== b.absoluteTick) return a.absoluteTick - b.absoluteTick;
-    const aIsOff = a.data[0] === 0x80 ? 0 : 1;
-    const bIsOff = b.data[0] === 0x80 ? 0 : 1;
+    const aIsOff = (a.data[0] & 0xf0) === 0x80 ? 0 : 1;
+    const bIsOff = (b.data[0] & 0xf0) === 0x80 ? 0 : 1;
     return aIsOff - bIsOff;
   });
 
@@ -163,7 +160,8 @@ export function exportScoreToMidi(score: ScoreData): Uint8Array {
   // Track chunk: MTrk
   fileBytes.push(...writeStr("MTrk"));
   fileBytes.push(...write32(trackBytes.length));
-  fileBytes.push(...trackBytes);
-
-  return new Uint8Array(fileBytes);
+  const bytes = new Uint8Array(fileBytes.length + trackBytes.length);
+  bytes.set(fileBytes);
+  bytes.set(trackBytes, fileBytes.length);
+  return bytes;
 }

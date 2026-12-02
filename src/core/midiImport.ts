@@ -6,10 +6,8 @@
 import {
   ScoreData,
   DetectedNote,
-  Measure,
-  DurationType,
-  DURATION_BEATS,
 } from "../types";
+import { fillRests } from "./noteSegmenter";
 import {
   midiToNoteName,
   midiToFrequency,
@@ -18,7 +16,6 @@ import {
   chooseClef,
   quantizeStartTimes,
   splitIntoMeasures,
-  detectDownbeatOffset,
 } from "./musicTheory";
 
 /** Read a variable-length quantity. Returns [value, bytesConsumed]. */
@@ -55,6 +52,7 @@ function read24(data: Uint8Array, offset: number): number {
 }
 
 interface RawNote {
+  channel: number;
   midi: number;
   startTick: number;
   endTick: number;
@@ -151,45 +149,50 @@ function parseTrack(data: Uint8Array, start: number, length: number): ParsedTrac
     } else if (eventType === 0x90) {
       // Note On
       const note = data[offset++];
+      const key = ((statusByte & 15) << 7) | note;
       const velocity = data[offset++];
       if (velocity === 0) {
         // Note On with velocity 0 = Note Off
-        const active = activeNotes.get(note);
+        const active = activeNotes.get(key);
         if (active) {
           notes.push({
             midi: note,
+            channel: statusByte & 15,
             startTick: active.tick,
             endTick: absoluteTick,
             velocity: active.velocity,
           });
-          activeNotes.delete(note);
+          activeNotes.delete(key);
         }
       } else {
         // Close any existing note on same pitch (re-trigger)
-        const existing = activeNotes.get(note);
+        const existing = activeNotes.get(key);
         if (existing) {
           notes.push({
             midi: note,
+            channel: statusByte & 15,
             startTick: existing.tick,
             endTick: absoluteTick,
             velocity: existing.velocity,
           });
         }
-        activeNotes.set(note, { tick: absoluteTick, velocity });
+        activeNotes.set(key, { tick: absoluteTick, velocity });
       }
     } else if (eventType === 0x80) {
       // Note Off
       const note = data[offset++];
+      const key = ((statusByte & 15) << 7) | note;
       offset++; // velocity (ignored)
-      const active = activeNotes.get(note);
+      const active = activeNotes.get(key);
       if (active) {
         notes.push({
           midi: note,
+          channel: statusByte & 15,
           startTick: active.tick,
           endTick: absoluteTick,
           velocity: active.velocity,
         });
-        activeNotes.delete(note);
+        activeNotes.delete(key);
       }
     } else if (
       eventType === 0xa0 || // Aftertouch
@@ -229,73 +232,6 @@ function tickToSeconds(
   return seconds;
 }
 
-/** Rest duration types, largest first. */
-const REST_TYPES: DurationType[] = ["whole", "half", "quarter", "eighth", "sixteenth", "thirty_second"];
-
-function makeRest(startTime: number, durationSec: number, durationType: DurationType, dotted: boolean): DetectedNote {
-  return {
-    midi: -1,
-    name: "rest",
-    startTime,
-    duration: durationSec,
-    durationType,
-    dotted,
-    frequency: 0,
-    amplitude: 0,
-  };
-}
-
-function emitRests(out: DetectedNote[], from: number, to: number, beatDur: number): void {
-  let cursor = from;
-  const tolerance = beatDur * 0.06;
-  for (const rt of REST_TYPES) {
-    const beats = DURATION_BEATS[rt];
-    const dur = beats * beatDur;
-    while (cursor + dur <= to + tolerance) {
-      out.push(makeRest(cursor, dur, rt, false));
-      cursor += dur;
-    }
-  }
-}
-
-function fillRests(measures: Measure[], bpm: number, beatsPerMeasure: number, downbeatOffset: number): void {
-  const beatDur = 60 / bpm;
-  const measureDur = beatDur * beatsPerMeasure;
-
-  for (const measure of measures) {
-    const measureStart = downbeatOffset + (measure.number - 1) * measureDur;
-    const measureEnd = measureStart + measureDur;
-    const filled: DetectedNote[] = [];
-    let cursor = measureStart;
-
-    const sorted = [...measure.notes].sort((a, b) => a.startTime - b.startTime);
-
-    let i = 0;
-    while (i < sorted.length) {
-      const noteStart = sorted[i].startTime;
-
-      if (noteStart > cursor + beatDur * 0.06) {
-        emitRests(filled, cursor, noteStart, beatDur);
-      }
-
-      let maxEnd = 0;
-      while (i < sorted.length && Math.abs(sorted[i].startTime - noteStart) < beatDur * 0.06) {
-        filled.push(sorted[i]);
-        const noteEnd = sorted[i].startTime + sorted[i].duration;
-        if (noteEnd > maxEnd) maxEnd = noteEnd;
-        i++;
-      }
-      cursor = Math.max(cursor, maxEnd);
-    }
-
-    if (measureEnd > cursor + beatDur * 0.06) {
-      emitRests(filled, cursor, measureEnd, beatDur);
-    }
-
-    measure.notes = filled;
-  }
-}
-
 /**
  * Parse a Standard MIDI File (Format 0 or 1) into ScoreData.
  */
@@ -313,6 +249,7 @@ export function parseMidi(data: Uint8Array): ScoreData {
   const numTracks = read16(data, 10);
   const ticksPerQuarter = read16(data, 12);
 
+  if (!ticksPerQuarter || ticksPerQuarter & 0x8000) throw new Error("Unsupported MIDI time division");
   if (format > 1) {
     throw new Error(`Unsupported MIDI format ${format} (only 0 and 1 supported)`);
   }
@@ -332,9 +269,10 @@ export function parseMidi(data: Uint8Array): ScoreData {
       throw new Error(`Invalid track chunk at offset ${offset}`);
     }
     const trackLen = read32(data, offset + 4);
+    if (trackLen > data.length - offset - 8) throw new Error("Truncated MIDI track");
     const track = parseTrack(data, offset + 8, trackLen);
 
-    allNotes.push(...track.notes);
+    for (const note of track.notes) allNotes.push(note);
     allTempos.push(...track.tempos);
     allTimeSigs.push(...track.timeSigs);
     allKeySigs.push(...track.keySigs);
@@ -378,8 +316,9 @@ export function parseMidi(data: Uint8Array): ScoreData {
     key = detectKey(allNotes.map((n) => n.midi));
   }
 
+  if (!Number.isFinite(bpm) || !beatsPerMeasure || beatUnit <= 0) throw new Error("Invalid MIDI timing");
+
   // Convert raw notes to DetectedNote[]
-  const beatDuration = 60 / bpm;
 
   const detectedNotes: DetectedNote[] = allNotes
     .sort((a, b) => a.startTick - b.startTick || a.midi - b.midi)
@@ -391,6 +330,7 @@ export function parseMidi(data: Uint8Array): ScoreData {
 
       return {
         midi: raw.midi,
+        channel: raw.channel,
         name: midiToNoteName(raw.midi, key.accidentals < 0),
         startTime,
         duration,
@@ -417,18 +357,17 @@ export function parseMidi(data: Uint8Array): ScoreData {
   const clef = chooseClef(detectedNotes.map((n) => n.midi));
 
   // Quantize start times to grid
-  const onsetTimes = detectedNotes.map((n) => n.startTime);
-  const downbeatOffset = detectDownbeatOffset(onsetTimes, bpm);
+  // Tick zero is the bar origin, including any written opening rests.
+  const downbeatOffset = 0;
   const quantized = quantizeStartTimes(detectedNotes, bpm, downbeatOffset);
 
   // Split into measures
-  const measures = splitIntoMeasures(quantized, bpm, beatsPerMeasure, downbeatOffset);
+  const measures = splitIntoMeasures(quantized, bpm, beatsPerMeasure, downbeatOffset, beatUnit);
 
   // Fill rests
-  fillRests(measures, bpm, beatsPerMeasure, downbeatOffset);
+  fillRests(measures, bpm, beatsPerMeasure, downbeatOffset, beatUnit);
 
-  const lastNote = quantized[quantized.length - 1];
-  const totalDuration = lastNote.startTime + lastNote.duration;
+  const totalDuration = quantized.reduce((end, note) => Math.max(end, note.startTime + note.duration), 0);
 
   return {
     bpm,
