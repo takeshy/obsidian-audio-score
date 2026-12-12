@@ -92,6 +92,10 @@
 
 /* Header */
 .audio-score-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 16px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--as-border);
@@ -863,4 +867,119 @@
 
 .audio-score-workspace .audio-score-main-canvas-area {
   overflow-x: auto;
+}
+
+/* Offline user guide */
+.modal.audio-score-guide {
+  height: min(720px, 90vh);
+  width: min(740px, 94vw);
+  max-height: 90vh;
+}
+
+.audio-score-guide .modal-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.audio-score-guide-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  margin: 4px 0 12px;
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.audio-score-guide-nav button {
+  flex: 1 0 auto;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+
+.audio-score-guide-nav button[aria-pressed="true"] {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.audio-score-guide-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 4px 6px;
+  font-size: var(--font-ui-medium);
+  line-height: 1.55;
+}
+
+.audio-score-guide-body h3 {
+  margin: 0;
+  font-size: var(--font-ui-large);
+}
+
+.audio-score-guide-body figure {
+  margin: 10px 0 16px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+}
+
+.audio-score-guide-body figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--background-secondary);
+  padding: 4px 10px;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.audio-score-guide-body figcaption button {
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-accent);
+  gap: 5px;
+  font-size: inherit;
+}
+
+.audio-score-guide-body figcaption svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.audio-score-guide-frame {
+  overflow-x: auto;
+  background: white;
+}
+
+.audio-score-guide-frame img {
+  display: block;
+  max-width: 100%;
+  margin: auto;
+  cursor: zoom-in;
+}
+
+.audio-score-guide-frame.is-zoomed img {
+  max-width: none;
+  width: max(135%, 820px);
+  cursor: zoom-out;
+}
+
+.audio-score-guide-body dl,
+.audio-score-guide-body dd {
+  margin: 0;
+}
+
+.audio-score-guide-body dt {
+  margin: 12px 0 2px;
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}
+
+@media (max-width: 520px) {
+  .audio-score-guide-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

@@ -14,7 +14,7 @@ const options = {
     "@tonejs/midi": "@tonejs/midi/build/Midi.js",
   },
   define: { process: "undefined", "process.env.NODE_ENV": '"production"' },
-  loader: { ".bin": "binary" },
+  loader: { ".bin": "binary", ".png": "dataurl" },
   minify: true,
   logLevel: "info",
 };

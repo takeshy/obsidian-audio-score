@@ -15,6 +15,7 @@ import { scoreToText } from "./ScoreRenderer";
 import { useStore } from "../store";
 
 interface PluginAPI {
+  openGuide(): void;
   language?: string;
   files: {
     createFile(name: string, content: string | ArrayBuffer): Promise<{ id: string; name: string }>;
@@ -526,6 +527,10 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
         {/* Header */}
         <div className="audio-score-header">
           <h2>{i.pluginName}</h2>
+          <button type="button" className="audio-score-btn audio-score-btn-sm"
+            onClick={() => api.openGuide()} aria-haspopup="dialog">
+            {i.guide}
+          </button>
         </div>
 
         {/* Hidden file input (always present) */}

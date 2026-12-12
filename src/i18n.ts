@@ -1,5 +1,6 @@
 export interface Translations {
   pluginName: string;
+  guide: string;
   settingsTitle: string;
   // Score panel
   openScore: string;
@@ -79,6 +80,7 @@ export interface Translations {
 }
 
 const en: Translations = {
+  guide: "User guide",
   pluginName: "Audio Score",
   settingsTitle: "Audio Score Settings",
   openScore: "Open score or MIDI",
@@ -150,6 +152,7 @@ const en: Translations = {
 };
 
 const ja: Translations = {
+  guide: "使い方",
   pluginName: "Audio Score",
   settingsTitle: "Audio Score 設定",
   openScore: "楽譜・MIDIを開く",

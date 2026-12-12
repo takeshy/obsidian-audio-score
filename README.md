@@ -8,23 +8,52 @@ Turn audio in your vault into playable sheet music. Basic Pitch runs on your dev
 
 ## Installation
 
-Requires Obsidian 1.8.7 or later on desktop or mobile. Download `main.js`, `manifest.json` and `styles.css` from a release, or build `main.js` locally with the commands below. Place the three files in `<vault>/.obsidian/plugins/audio-score/`, reload Obsidian and enable **Audio Score** in **Settings → Community plugins**.
+Requires Obsidian 1.8.7 or later on desktop or mobile. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/takeshy/obsidian-audio-score/releases/latest), or build `main.js` locally with the commands below. Place the three files in `<vault>/.obsidian/plugins/audio-score/`, reload Obsidian and enable **Audio Score** in **Settings → Community plugins**.
 
 ## Using Audio Score
 
-1. On desktop, right-click an audio file in the vault, choose **Open in Audio Score**, and select **Analyze**. To import from your device, run **Audio Score: Open score panel** from a note and select **Load Audio File**.
-2. A new `.audioscore` file appears alongside the audio. Click a measure to start playing there. Use **Save MIDI to vault**, **Text** or **PDF** to export. Device imports save to the vault root. Existing filenames get a numbered suffix.
-3. Open a saved `.audioscore`, `.mid`, or `.midi` directly from the file explorer.
+Select **User guide** in the score panel or run **Audio Score: Open user guide** from the command palette. The illustrated guide works offline. Select a screenshot to enlarge it.
 
-On mobile, open an `.audioscore` or MIDI file from the vault, or choose **Open score or MIDI** in the score panel. You can view the staff, play from any measure, and export MIDI, text or PDF. Audio transcription and Demucs run on desktop.
+### 1. Open a file
 
-Audio Score labels common triads and seventh chords from notes sounding together, using the pitches in the score. Existing chord annotations take precedence. Chord naming works offline and leaves unaccompanied melodies unlabeled.
+- **Audio in your vault** — On desktop, right-click the file and choose **Open in Audio Score**.
+- **Audio on your device** — From a note, select the music icon or run **Audio Score: Open score panel**. Choose **Load Audio File** or drag a file into the empty panel.
+- **Saved scores and MIDI** — Open an `.audioscore`, `.mid` or `.midi` file in the vault and skip to step 3.
 
-Imported MIDI files retain tempo and meter changes. Saving an imported MIDI file copies the original events, including pedals and program changes. Sustained notes display ties across bars. PDF export renders one page at a time.
+![Load Audio File button and drop area](docs/images/guide/en-open.png)
 
-On desktop, set **Pitch Range** in the plugin settings to filter the transcription. Use **Cancel** to stop transcription or source separation. Closing the tab also stops analysis.
+### 2. Transcribe audio on desktop
 
-For piano recordings, select **Piano Transcription**. For a mixed recording, use **Source Separation** to isolate piano, vocals, bass, drums, guitar, or other instruments. Select a stem to listen, save a WAV, or analyze it.
+Leave **BPM Override** blank, select **Basic Pitch** and choose **Analyze**. If the tempo sounds wrong, enter the BPM and analyze again. Select **Cancel** or close the tab to stop processing.
+
+![Tempo, source separation, model and Analyze controls for Morning.wav](docs/images/guide/en-analyze.png)
+
+For piano recordings, try **Piano Transcription**. For a mixed recording, run **Source Separation** to isolate piano, vocals, bass, drums, guitar or other instruments. Choose a stem and use **Play** to listen, **Save to vault** to keep a WAV file or **Analyze** to transcribe it.
+
+### 3. Play and export
+
+Choose **Play** to start at the beginning or select a measure on the staff to start there. The current measure is highlighted.
+
+![Highlighted measure during playback and MIDI, text and PDF controls](docs/images/guide/en-playing.png)
+
+| Action | Saved file |
+| --- | --- |
+| Automatic after transcription | An `.audioscore` file you can reopen |
+| Save MIDI to vault | Performance data, including the original pedal and program changes for imported MIDI |
+| Text | Note names and durations grouped by measure |
+| PDF | A printable score split into pages as needed |
+
+Files appear beside the source file or in the vault root for device imports. Existing filenames get a numbered suffix.
+
+Imported MIDI files retain tempo and meter changes. Sustained notes display ties across bars. Audio Score identifies common triads and seventh chords offline, preserves existing annotations and leaves unaccompanied melodies unlabeled.
+
+**On mobile**, open scores and MIDI files from the vault or choose **Open score or MIDI** to browse your device. You can view the staff, play from any measure and export MIDI, text or PDF.
+
+### 4. Fine-tune transcription on desktop
+
+In **Settings → Audio Score**, lower Onset Threshold slightly for missing notes or raise Min Note Duration to filter short notes. For 6/8 time, set Beats per Measure to 6 and Beat Unit to 8. Choose **Cut Bass** under Pitch Range to exclude low notes. Select **Save** and analyze the original audio again.
+
+![Note detection thresholds, meter, pitch range and model settings](docs/images/guide/en-settings.png)
 
 ## Network use and attribution
 

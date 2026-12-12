@@ -5,6 +5,7 @@ import {
   requestUrl, type SettingDefinitionItem, TFile, WorkspaceLeaf,
 } from "obsidian";
 import { t } from "../i18n";
+import { GuideModal } from "./guide";
 import modelAssets from "./model-assets.json";
 import { ScoreStoreContext, createScoreStore, useStore } from "../store";
 import { MainView } from "../ui/MainView";
@@ -47,6 +48,10 @@ export default class AudioScorePlugin extends Plugin {
       id: "open", name: japanese() ? "楽譜パネルを開く" : "Open score panel",
       callback: () => this.openScore(this.app.workspace.getActiveFile()),
     });
+    this.addCommand({
+      id: "open-guide", name: japanese() ? "使い方を開く" : "Open user guide",
+      callback: () => this.openGuide(),
+    });
     this.addRibbonIcon("music", "Audio Score", () => this.openScore(this.app.workspace.getActiveFile()));
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
       if (file instanceof TFile && accepted.has(file.extension.toLowerCase())) {
@@ -54,6 +59,10 @@ export default class AudioScorePlugin extends Plugin {
       }
     }));
     if (!Platform.isMobile) this.addSettingTab(new ScoreSettings(this.app, this));
+  }
+
+  private openGuide() {
+    new GuideModal(this.app).open();
   }
 
   private async openScore(file: TFile | null) {
@@ -95,6 +104,7 @@ export default class AudioScorePlugin extends Plugin {
     };
     return {
       storage: this.storage,
+      openGuide: () => this.openGuide(),
       onSettingsChange: (listener: (settings: unknown) => void) => {
         this.settingsListeners.add(listener);
         return () => { this.settingsListeners.delete(listener); };
