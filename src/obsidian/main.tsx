@@ -2,8 +2,9 @@ import * as React from "react";
 import { createRoot, Root } from "react-dom/client";
 import {
   App, FileView, getLanguage, normalizePath, Notice, Platform, Plugin, PluginSettingTab,
-  requestUrl, TFile, WorkspaceLeaf,
+  requestUrl, type SettingDefinitionItem, TFile, WorkspaceLeaf,
 } from "obsidian";
+import { t } from "../i18n";
 import modelAssets from "./model-assets.json";
 import { ScoreStoreContext, createScoreStore, useStore } from "../store";
 import { MainView } from "../ui/MainView";
@@ -18,10 +19,15 @@ const japanese = () => getLanguage().startsWith("ja");
 
 export default class AudioScorePlugin extends Plugin {
   private settingsListeners = new Set<(settings: unknown) => void>();
+  private async readSettings(): Promise<Record<string, unknown>> {
+    const data: unknown = await this.loadData();
+    return data && typeof data === "object" && !Array.isArray(data) ? data as Record<string, unknown> : {};
+  }
+
   readonly storage = {
-    get: async (key: string) => (await this.loadData())?.[key],
+    get: async (key: string) => (await this.readSettings())[key],
     set: async (key: string, value: unknown) => {
-      await this.saveData({ ...await this.loadData(), [key]: value });
+      await this.saveData({ ...await this.readSettings(), [key]: value });
       if (key === "analysisSettings") {
         for (const listener of this.settingsListeners) listener(value);
       }
@@ -162,6 +168,25 @@ class ScoreSettings extends PluginSettingTab {
   constructor(app: App, private audioScore: AudioScorePlugin) {
     super(app, audioScore);
   }
+
+  // Search indexes the whole form, whose fields are saved together.
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    const language = getLanguage();
+    const i = t(language);
+    return [{
+      name: i.settingsTitle,
+      aliases: [i.onsetThreshold, i.frameThreshold, i.minNoteDuration, i.beatsPerMeasure,
+        i.beatUnit, i.pitchRange, i.minAmplitude, i.detectorType, "Basic Pitch", "Piano Transcription"],
+      render: setting => {
+        setting.setClass("audio-score-settings-row");
+        const root = createRoot(setting.controlEl);
+        root.render(<SettingsPanel api={this.audioScore} language={language} embedded />);
+        return () => root.unmount();
+      },
+    }];
+  }
+
+  // Obsidian versions before 1.13 render the same form via display().
   display() {
     this.hide();
     this.root = createRoot(this.containerEl);

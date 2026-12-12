@@ -718,28 +718,6 @@ function drawNoteHead(
   ctx.restore();
 }
 
-function drawStem(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  up: boolean,
-  color: string
-): void {
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-
-  if (up) {
-    ctx.moveTo(x + NOTE_HEAD_RX - 1, y);
-    ctx.lineTo(x + NOTE_HEAD_RX - 1, y - STEM_LENGTH);
-  } else {
-    ctx.moveTo(x - NOTE_HEAD_RX + 1, y);
-    ctx.lineTo(x - NOTE_HEAD_RX + 1, y + STEM_LENGTH);
-  }
-
-  ctx.stroke();
-}
-
 function drawFlags(
   ctx: CanvasRenderingContext2D,
   x: number,

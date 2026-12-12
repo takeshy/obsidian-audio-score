@@ -23,22 +23,11 @@ export interface PlaybackHandle {
  */
 export function playScore(score: ScoreData, startMeasure?: number): PlaybackHandle {
   const ctx = new AudioContext();
-  console.info("[Audio Score] playback requested", {
-    contextState: ctx.state,
-    startMeasure: startMeasure ?? 1,
-    measures: score.measures.length,
-    bpm: score.bpm,
-  });
   // Windows WebView can create an AudioContext in the suspended state even
   // from a button or canvas gesture. Explicitly resume it so playback time,
   // scheduling, and the active-measure indicator all advance.
   if (ctx.state === "suspended") {
-    void ctx.resume().then(() => {
-      console.info("[Audio Score] AudioContext resumed", {
-        contextState: ctx.state,
-        currentTime: ctx.currentTime,
-      });
-    }).catch((error) => {
+    void ctx.resume().catch((error) => {
       console.error("[Audio Score] AudioContext resume failed", error);
     });
   }
@@ -61,17 +50,12 @@ export function playScore(score: ScoreData, startMeasure?: number): PlaybackHand
   // long stretch of silence. Start at the first playable note for both full
   // playback and playback from a selected measure.
   const timeOffset = allNotes.length > 0 ? allNotes[0].startTime : 0;
-  console.info("[Audio Score] playback notes prepared", {
-    notes: allNotes.length,
-    contextState: ctx.state,
-    timeOffset,
-  });
   const baseTime = ctx.currentTime + 0.1 - timeOffset;
 
   let nextIndex = 0;
   let lastEnd = 0;
-  let intervalId: ReturnType<typeof setInterval> | null = null;
-  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  let intervalId: number | null = null;
+  let timeoutId: number | null = null;
   let resolveFinished: (() => void) | null = null;
 
   function scheduleNote(note: (typeof allNotes)[number]) {
@@ -120,32 +104,28 @@ export function playScore(score: ScoreData, startMeasure?: number): PlaybackHand
 
     // All notes scheduled — set up a timeout to resolve when playback ends
     if (nextIndex >= allNotes.length && intervalId !== null) {
-      clearInterval(intervalId);
+      window.clearInterval(intervalId);
       intervalId = null;
 
       const remaining = (baseTime + lastEnd) - ctx.currentTime;
       const delayMs = Math.max(0, remaining * 1000) + 100;
 
-      timeoutId = setTimeout(() => {
+      timeoutId = window.setTimeout(() => {
         if (!stopped) {
           ctx.close().catch(() => {});
         }
         resolveFinished?.();
-        console.info("[Audio Score] playback finished", {
-          contextState: ctx.state,
-          notes: allNotes.length,
-        });
       }, delayMs);
     }
   }
 
   // Start the scheduler
   scheduleAhead();
-  intervalId = setInterval(scheduleAhead, SCHEDULER_INTERVAL);
+  intervalId = window.setInterval(scheduleAhead, SCHEDULER_INTERVAL);
 
   // Handle empty scores
   if (allNotes.length === 0 && intervalId !== null) {
-    clearInterval(intervalId);
+    window.clearInterval(intervalId);
     intervalId = null;
   }
 
@@ -160,14 +140,10 @@ export function playScore(score: ScoreData, startMeasure?: number): PlaybackHand
   function stop() {
     if (stopped) return;
     stopped = true;
-    if (intervalId !== null) clearInterval(intervalId);
-    if (timeoutId !== null) clearTimeout(timeoutId);
+    if (intervalId !== null) window.clearInterval(intervalId);
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
     ctx.close().catch(() => {});
     resolveFinished?.();
-    console.info("[Audio Score] playback stopped", {
-      contextState: ctx.state,
-      currentTime: ctx.currentTime,
-    });
   }
 
   function getElapsed(): number {

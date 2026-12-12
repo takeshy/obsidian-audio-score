@@ -52,7 +52,7 @@ export async function exportScorePdf(
 
   const layout = getSystemLayouts(score, renderOpts);
   if (!layout.systems.length) throw new Error("Empty score");
-  const canvas = document.createElement("canvas");
+  const canvas = createEl("canvas");
   canvas.width = Math.ceil(layout.canvasWidth);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Cannot create canvas context");
@@ -99,7 +99,7 @@ function renderTitleImage(
   const padding = Math.round(fontSize * 0.5);
   const height = fontSize + padding * 2;
 
-  const canvas = document.createElement("canvas");
+  const canvas = createEl("canvas");
   canvas.width = widthPx;
   canvas.height = height;
   const ctx = canvas.getContext("2d")!;

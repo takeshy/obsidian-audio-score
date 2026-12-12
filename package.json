@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node esbuild.config.mjs --watch",
     "build": "tsc --noEmit --skipLibCheck && node esbuild.config.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "eslint . --max-warnings=0"
   },
   "keywords": [
     "obsidian",
@@ -21,15 +22,18 @@
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "esbuild": "^0.28.1",
-    "obsidian": "^1.12.3",
+    "eslint": "^10.17.0",
+    "eslint-plugin-obsidianmd": "^0.6.0",
+    "obsidian": "^1.16.0",
     "typescript": "^5.0.0",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^4.1.10"
   },
   "dependencies": {
     "@spotify/basic-pitch": "^1.0.1",
+    "@tensorflow/tfjs": "3.21.0",
     "jspdf": "^4.2.1",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "@tensorflow/tfjs": "3.21.0"
+    "react-dom": "^19.2.7"
   }
 }

@@ -134,7 +134,7 @@ export function detectKey(midiNotes: number[]): KeySignature {
   }
 
   // Build pitch class histogram
-  const histogram = new Array(12).fill(0);
+  const histogram = new Array<number>(12).fill(0);
   for (const midi of midiNotes) {
     if (midi >= 0) histogram[pitchClass(midi)]++;
   }

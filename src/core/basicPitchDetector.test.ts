@@ -14,6 +14,7 @@ vi.mock("@spotify/basic-pitch", async importOriginal => ({
 afterEach(() => vi.unstubAllGlobals());
 
 it("processes long recordings one segment at a time with continuous progress and absolute note times", async () => {
+  vi.stubGlobal("window", { setTimeout });
   const duration = 61;
   const samples = new Float32Array(duration * 22050);
   vi.stubGlobal("OfflineAudioContext", class {

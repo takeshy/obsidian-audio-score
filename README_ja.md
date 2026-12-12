@@ -28,7 +28,9 @@ MIDI のテンポや拍子の変化を反映し、小節をまたぐ音符はタ
 
 ## 外部通信とモデル
 
-Basic Pitch、譜面表示、MIDI・テキスト・PDF 出力はオフラインで利用できます。音声は端末内で処理します。オプションのピアノモデル（約134 MB）、Demucs モデル（約63 MB）、Demucs の JavaScript・WASM は Google Cloud Storage から取得して IndexedDB にキャッシュします。ピアノ採譜は使用時に jsDelivr から ONNX Runtime Web を読み込みます。長い録音や並列処理では多くのメモリを使用します。
+アカウント登録や支払いは不要です。Basic Pitch、譜面表示、MIDI・テキスト・PDF 出力はオフラインで利用できます。ファイル選択やドラッグ＆ドロップでは、利用者が指定した Vault 外のファイルも読み込みます。音声は端末内で処理します。
+
+オプションのピアノモデル（約134 MB）、Demucs モデル（約63 MB）、Demucs の JavaScript・WASM は Google Cloud Storage から取得して IndexedDB にキャッシュします。ピアノ採譜は使用時に jsDelivr から ONNX Runtime Web を読み込みます。長い録音や並列処理では多くのメモリを使用します。
 
 プラグイン本体のライセンスは MIT です。モデルとライブラリの作者・ライセンスは [英語版 README](README.md#network-use-and-attribution) を参照してください。
 
@@ -36,6 +38,7 @@ Basic Pitch、譜面表示、MIDI・テキスト・PDF 出力はオフライン�
 
 ```sh
 npm ci
+npm run lint
 npm test
 npm run build
 ```

@@ -9,7 +9,7 @@ export function workerRequest<Reply extends { msg: string; error?: string }>(
   return new Promise((resolve, reject) => {
     function abort() {
       cleanup();
-      reject(signal!.reason);
+      reject(signal?.reason instanceof Error ? signal.reason : new DOMException("Cancelled", "AbortError"));
     }
     function cleanup() {
       signal?.removeEventListener("abort", abort);
@@ -37,7 +37,7 @@ export function workerRequest<Reply extends { msg: string; error?: string }>(
       worker.postMessage(data, transfer);
     } catch (error) {
       cleanup();
-      reject(error);
+      reject(error instanceof Error ? error : new Error(String(error)));
     }
   });
 }

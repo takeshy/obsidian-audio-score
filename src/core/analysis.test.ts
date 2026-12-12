@@ -53,12 +53,13 @@ it("joins the piano frame stream across windows and excludes padded audio", () =
 });
 
 it("aborts pending worker requests and skips work after cancellation", async () => {
-  const worker = Object.assign(new EventTarget(), { postMessage: vi.fn() }) as unknown as Worker;
+  const postMessage = vi.fn();
+  const worker = Object.assign(new EventTarget(), { postMessage }) as unknown as Worker;
   const controller = new AbortController();
   const request = () => workerRequest(worker, {}, [], "DONE", controller.signal);
   const pending = request();
   controller.abort();
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   await expect(request()).rejects.toMatchObject({ name: "AbortError" });
-  expect(worker.postMessage).toHaveBeenCalledTimes(1);
+  expect(postMessage).toHaveBeenCalledTimes(1);
 });

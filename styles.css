@@ -313,6 +313,7 @@
 
 .audio-score-canvas {
   display: block;
+  cursor: pointer;
 }
 
 /* No notes message */
@@ -338,6 +339,16 @@
 }
 
 /* Settings */
+.audio-score-settings-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.audio-score-settings-row .audio-score-settings {
+  width: 100%;
+  padding-inline: 0;
+}
+
 .audio-score-settings {
   padding: 16px;
 }

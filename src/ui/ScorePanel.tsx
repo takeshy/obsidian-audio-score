@@ -10,6 +10,7 @@ import { separateAll, STEM_NAMES, DEFAULT_NUM_WORKERS } from "../core/demucsServ
 import { buildScoreFromNotes } from "../core/noteSegmenter";
 import { t } from "../i18n";
 import { withChordNames } from "../core/chordNames";
+import { exportScoreToMidi } from "../core/midiExport";
 import { scoreToText } from "./ScoreRenderer";
 import { useStore } from "../store";
 
@@ -179,7 +180,7 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
       if (stemPlaybackRef.current) {
         stemPlaybackRef.current.src.onended = null;
         stemPlaybackRef.current.src.stop();
-        stemPlaybackRef.current.ctx.close();
+        void stemPlaybackRef.current.ctx.close();
         stemPlaybackRef.current = null;
         setStemPlaying(false);
       }
@@ -273,7 +274,7 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
 
       signal.throwIfAborted();
       setProgress({ stage: "quantizing", percent: 85 });
-      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => window.setTimeout(r, 0));
 
       signal.throwIfAborted();
       const scoreData = withChordNames(buildScoreFromNotes(notes, { ...settings, bpmOverride }));
@@ -430,20 +431,19 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
   // Show success message for 3 seconds
   const showExportSuccess = React.useCallback((msg: string) => {
     setExportMessage(msg);
-    setTimeout(() => setExportMessage(""), 3000);
+    window.setTimeout(() => setExportMessage(""), 3000);
   }, []);
 
   // Show error message
   const showExportError = React.useCallback((err: unknown) => {
     const msg = err instanceof Error ? err.message : String(err);
     setExportError(`${i.exportError}: ${msg}`);
-    setTimeout(() => setExportError(""), 5000);
+    window.setTimeout(() => setExportError(""), 5000);
   }, [i]);
 
   /** Build MIDI data from current score. */
   const buildMidi = React.useCallback(() => {
     if (!score) return null;
-    const { exportScoreToMidi } = require("../core/midiExport");
     const midiData: Uint8Array = exportScoreToMidi(score);
     return { midiData, name: `${exportBase}.mid` };
   }, [score, exportBase]);
@@ -468,9 +468,12 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
     if (!cached) return;
     const baseName = fileName ? fileName.replace(/\.[^.]+$/, "") : "audio";
     const name = `${baseName}_${demucsStem}.wav`;
-    const blob = audioBufferToWav(cached);
-    try { await api.files.createFile(name, await blob.arrayBuffer()); }
-    catch (err) { showExportError(err); }
+    try {
+      const blob = audioBufferToWav(cached);
+      await api.files.createFile(name, await blob.arrayBuffer());
+    } catch (err) {
+      showExportError(err);
+    }
   }, [fileName, demucsStem, api.files, showExportError]);
 
   /**
@@ -480,7 +483,7 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
     if (stemPlaying && stemPlaybackRef.current) {
       stemPlaybackRef.current.src.onended = null;
       stemPlaybackRef.current.src.stop();
-      stemPlaybackRef.current.ctx.close();
+      void stemPlaybackRef.current.ctx.close();
       stemPlaybackRef.current = null;
       setStemPlaying(false);
       return;
@@ -496,7 +499,7 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
     stemPlaybackRef.current = { ctx, src };
     setStemPlaying(true);
     src.onended = () => {
-      ctx.close();
+      void ctx.close();
       stemPlaybackRef.current = null;
       setStemPlaying(false);
     };
@@ -531,7 +534,7 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
           type="file"
           accept={audioAnalysisEnabled ? "audio/*,.mid,.midi,.audioscore" : ".mid,.midi,.audioscore"}
           onChange={handleFileChange}
-          style={{ display: "none" }}
+          hidden
         />
 
         {/* File picker — shown when no audio source is available */}
@@ -596,7 +599,7 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
                 </div>
                 <button
                   className={`audio-score-btn mod-cta audio-score-load-btn${demucsRunning ? " is-loading" : ""}`}
-                  onClick={handleDemucsRun}
+                  onClick={() => void handleDemucsRun()}
                   disabled={demucsRunning || phase === "analyzing"}
                 >
                   {demucsRunning ? i.stageSeparating : i.sourceSeparation}
@@ -638,7 +641,7 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
                 <div className="audio-score-demucs-actions">
                   <button
                     className="audio-score-btn"
-                    onClick={handleStemExport}
+                    onClick={() => void handleStemExport()}
                     disabled={!demucsStem}
                   >
                     {i.midiSaveVault}
@@ -669,7 +672,7 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
               </select>
               <button
                 className="audio-score-btn mod-cta audio-score-load-btn"
-                onClick={runAnalysis}
+                onClick={() => void runAnalysis()}
                 disabled={phase === "analyzing" || demucsRunning}
               >
                 {phase === "analyzing" ? i.analyzing : i.analyze}
@@ -737,7 +740,7 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
             {totalNotes > 0 && (
               <>
                 <div className="audio-score-actions">
-                  <button className="audio-score-btn" onClick={saveMidi}>
+                  <button className="audio-score-btn" onClick={() => void saveMidi()}>
                     {i.saveVaultMidi}
                   </button>
                   <button className="audio-score-btn" onClick={() => {

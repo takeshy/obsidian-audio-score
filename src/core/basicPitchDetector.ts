@@ -129,6 +129,6 @@ async function evaluateFrames(
       tf.dispose(result);
     }
     progress(frames.length / count);
-    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    await new Promise<void>(resolve => window.setTimeout(resolve, 0));
   }
 }

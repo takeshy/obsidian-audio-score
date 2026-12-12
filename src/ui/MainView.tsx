@@ -62,10 +62,10 @@ export function MainView({ language, savePdf }: MainViewProps) {
         prevMeasure = m;
         setHighlightMeasure(m);
       }
-      rafId = requestAnimationFrame(tick);
+      rafId = window.requestAnimationFrame(tick);
     }
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
   }, [playbackHandle, score]);
 
   // Track canvas area width (excluding padding) via ResizeObserver
@@ -84,7 +84,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
 
   // Read CSS variables for dark mode colors
   const getColors = React.useCallback(() => {
-    const style = getComputedStyle(containerRef.current ?? document.documentElement);
+    const style = getComputedStyle(containerRef.current ?? activeDocument.documentElement);
     return {
       bg: style.getPropertyValue("--as-bg-primary").trim() || "#ffffff",
       text: style.getPropertyValue("--as-text").trim() || "#1a1a1a",
@@ -187,11 +187,11 @@ export function MainView({ language, savePdf }: MainViewProps) {
     try {
       await exportScorePdf(score, exportBase, chordAnnotations, savePdf);
       setSaveMsg(i.savePdfSuccess);
-      setTimeout(() => setSaveMsg(""), 3000);
+      window.setTimeout(() => setSaveMsg(""), 3000);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setSaveMsg(`PDF export failed: ${msg}`);
-      setTimeout(() => setSaveMsg(""), 5000);
+      window.setTimeout(() => setSaveMsg(""), 5000);
     } finally {
       setPdfExporting(false);
     }
@@ -211,7 +211,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
             </button>
             <button
               className="audio-score-btn"
-              onClick={handleSavePdf}
+              onClick={() => void handleSavePdf()}
               disabled={pdfExporting}
             >
               {i.savePdf}
@@ -225,7 +225,6 @@ export function MainView({ language, savePdf }: MainViewProps) {
               ref={canvasRef}
               className="audio-score-canvas"
               onClick={handleCanvasClick}
-              style={{ cursor: "pointer" }}
             />
           </div>
         </>

@@ -175,7 +175,7 @@ function parseNoteToken(
 function parseKey(str: string): KeySignature {
   const parts = str.trim().split(/\s+/);
   const root = parts[0] || "C";
-  const mode = (parts[1] === "minor" ? "minor" : "major") as "major" | "minor";
+  const mode = parts[1] === "minor" ? "minor" : "major";
 
   const accidentalMap: Record<string, number> = {
     "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5,
@@ -279,7 +279,7 @@ export function validAnnotation(item: unknown): item is ChordAnnotation {
 
 /** Validate before rendering or generating rests. Never trust serialized binary data. */
 export function parseAudioScore(text: string): ScoreData {
-  const score: ScoreData = JSON.parse(text);
+  const score = JSON.parse(text) as ScoreData;
   // Early .audioscore files implicitly used quarter-note beats.
   if (score && typeof score === "object") score.beatUnit ??= 4;
   const invalid = () => { throw new Error("Invalid Audio Score file."); };

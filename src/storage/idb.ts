@@ -1,5 +1,5 @@
 /**
- * IndexedDB helper for storing temporary score images.
+ * IndexedDB helper for storing model assets and temporary audio.
  */
 
 const DB_NAME = "audio-score";
@@ -16,7 +16,7 @@ function openDB(): Promise<IDBDatabase> {
       }
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => reject(req.error ?? new Error("IndexedDB request failed"));
   });
 }
 
@@ -32,9 +32,9 @@ export async function saveTemporary(key: string, data: Blob | string): Promise<v
       db.close();
       resolve();
     };
-    tx.onerror = () => {
+    tx.onabort = () => {
       db.close();
-      reject(tx.error);
+      reject(tx.error ?? new Error("IndexedDB transaction aborted"));
     };
   });
 }
@@ -49,11 +49,12 @@ export async function getTemporary(key: string): Promise<Blob | string | null> {
     const req = tx.objectStore(STORE_NAME).get(key);
     req.onsuccess = () => {
       db.close();
-      resolve(req.result ?? null);
+      const value: unknown = req.result;
+      resolve(typeof value === "string" || value instanceof Blob ? value : null);
     };
     req.onerror = () => {
       db.close();
-      reject(req.error);
+      reject(req.error ?? new Error("IndexedDB request failed"));
     };
   });
 }
@@ -70,9 +71,9 @@ export async function deleteTemporary(key: string): Promise<void> {
       db.close();
       resolve();
     };
-    tx.onerror = () => {
+    tx.onabort = () => {
       db.close();
-      reject(tx.error);
+      reject(tx.error ?? new Error("IndexedDB transaction aborted"));
     };
   });
 }

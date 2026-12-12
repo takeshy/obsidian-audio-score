@@ -3,11 +3,11 @@ import { parseScoreText } from "../core/scoreParser";
 import { getSystemLayouts, hitTestMeasure, renderScore } from "./ScoreRenderer";
 
 function recordingCanvas() {
-  const fillText = vi.fn();
+  const fillText = vi.fn<CanvasRenderingContext2D["fillText"]>();
   const ctx = new Proxy({
     canvas: { height: 400 }, fillText, measureText: () => ({ width: 6 }), getTransform: () => ({ d: 1 }),
   }, {
-    get(target, key) { return Reflect.get(target, key) ?? (() => {}); },
+    get(target, key): unknown { return Reflect.get(target, key) ?? (() => {}); },
   });
   return { ctx: ctx as unknown as CanvasRenderingContext2D, fillText };
 }

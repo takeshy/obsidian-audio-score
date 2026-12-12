@@ -28,7 +28,9 @@ For piano recordings, select **Piano Transcription**. For a mixed recording, use
 
 ## Network use and attribution
 
-Basic Pitch, score viewing and MIDI, text and PDF export work offline. Audio stays on the device. The optional piano model (about 134 MB) and Demucs model (about 63 MB) download from Google Cloud Storage. Demucs also downloads its JavaScript and WASM runtime there. These assets are cached in IndexedDB. Piano Transcription loads ONNX Runtime Web from jsDelivr when used. Long recordings and parallel workers require more memory.
+No account or payment is required. Basic Pitch, score viewing and all exports work offline. The file picker and drag and drop can read files you select outside your vault. Audio stays on your device.
+
+The optional piano model (about 134 MB) and Demucs model (about 63 MB) download from Google Cloud Storage. Demucs also downloads its JavaScript and WASM runtime there. These assets are cached in IndexedDB. Piano Transcription loads ONNX Runtime Web from jsDelivr when used. Long recordings and parallel workers require more memory.
 
 The plugin source is MIT licensed. [Basic Pitch](https://github.com/spotify/basic-pitch) is by Spotify (Apache 2.0). The piano model is based on [ByteDance Piano Transcription](https://github.com/bytedance/piano_transcription) (code MIT, model CC BY 4.0). Source separation uses [Demucs](https://github.com/adefossez/demucs) by Meta (MIT code). The htdemucs_6s weights are intended for research. Inference uses [TensorFlow.js](https://github.com/tensorflow/tfjs) (Apache 2.0) and [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT).
 
@@ -36,6 +38,7 @@ The plugin source is MIT licensed. [Basic Pitch](https://github.com/spotify/basi
 
 ```sh
 npm ci
+npm run lint
 npm test
 npm run build
 ```

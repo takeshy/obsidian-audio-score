@@ -28,7 +28,7 @@ const OFFSET_THRESHOLD = 0.3;
 const FRAME_THRESHOLD = 0.1;
 
 /** Default number of parallel ORT workers. */
-export const DEFAULT_PT_WORKERS = Math.min(globalThis.navigator?.hardwareConcurrency || 2, 4);
+export const DEFAULT_PT_WORKERS = Math.min(typeof navigator === "undefined" ? 2 : navigator.hardwareConcurrency || 2, 4);
 
 /** Inline Web Worker code for ORT inference */
 const WORKER_CODE = `

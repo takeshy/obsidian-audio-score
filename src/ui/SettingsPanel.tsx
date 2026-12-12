@@ -17,13 +17,16 @@ interface PluginAPI {
 interface SettingsPanelProps {
   api: PluginAPI;
   language?: string;
-  onClose?: () => void;
+  embedded?: boolean;
 }
 
-export function SettingsPanel({ api, language, onClose }: SettingsPanelProps) {
+export function SettingsPanel({ api, language, embedded }: SettingsPanelProps) {
   const i = t(language ?? api.language);
   const [settings, setSettings] = React.useState<AnalysisSettings>(DEFAULT_SETTINGS);
   const [loaded, setLoaded] = React.useState(false);
+
+  const [error, setError] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
 
   React.useEffect(() => {
     api.storage.get("analysisSettings").then((saved) => {
@@ -31,28 +34,33 @@ export function SettingsPanel({ api, language, onClose }: SettingsPanelProps) {
         setSettings({ ...DEFAULT_SETTINGS, ...(saved as Partial<AnalysisSettings>) });
       }
       setLoaded(true);
-    });
+    }).catch((err: unknown) => setError(String(err)));
   }, [api]);
 
   const update = (key: keyof AnalysisSettings, value: number | boolean | string) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSave = async (event: React.FormEvent) => {
+  const handleSave = (event: React.SyntheticEvent) => {
     event.preventDefault();
-    await api.storage.set("analysisSettings", settings);
-    onClose?.();
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    api.storage.set("analysisSettings", settings)
+      .catch((err: unknown) => setError(String(err)))
+      .finally(() => setSaving(false));
   };
 
   const handleReset = () => {
     setSettings(DEFAULT_SETTINGS);
   };
 
-  if (!loaded) return null;
+  if (!loaded) return error ? <p role="alert">{error}</p> : null;
 
   return (
     <form className="audio-score-settings" onSubmit={handleSave}>
-      <h3>{i.settingsTitle}</h3>
+      {!embedded && <h3>{i.settingsTitle}</h3>}
+      {error && <p role="alert">{error}</p>}
 
       <div className="audio-score-settings-grid">
         <label>{i.onsetThreshold}</label>
@@ -137,12 +145,7 @@ export function SettingsPanel({ api, language, onClose }: SettingsPanelProps) {
           {i.resetDefaults}
         </button>
         <div className="audio-score-settings-right">
-          {onClose && (
-            <button type="button" className="audio-score-btn" onClick={onClose}>
-              {i.cancel}
-            </button>
-          )}
-          <button className="audio-score-btn mod-cta" type="submit">
+          <button className="audio-score-btn mod-cta" type="submit" disabled={saving}>
             {i.save}
           </button>
         </div>

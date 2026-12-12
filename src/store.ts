@@ -14,11 +14,11 @@ export function createScoreStore() {
   const listeners = new Set<() => void>();
   return {
     getState: () => state,
-    setState(partial: Partial<StoreState>) {
+    setState: (partial: Partial<StoreState>) => {
       state = { ...state, ...partial };
       for (const listener of listeners) listener();
     },
-    subscribe(listener: () => void) {
+    subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
