@@ -3,7 +3,7 @@
  * Pure TypeScript, no external dependencies.
  */
 
-import { ScoreData, DURATION_BEATS } from "../types";
+import { ScoreData } from "../types";
 
 const TICKS_PER_QUARTER = 480;
 
@@ -56,6 +56,8 @@ function keyToMidiSf(accidentals: number): number {
  * Convert ScoreData to a Standard MIDI File (Format 0) as a Uint8Array.
  */
 export function exportScoreToMidi(score: ScoreData): Uint8Array {
+  // Imports are read-only. Preserve track layout, tempo, controllers and instruments.
+  if (score.sourceMidi) return score.sourceMidi.slice();
   const events: MidiEvent[] = [];
   const usPerQuarter = Math.round(60_000_000 / score.bpm);
 
@@ -92,16 +94,15 @@ export function exportScoreToMidi(score: ScoreData): Uint8Array {
 
   for (const measure of score.measures) {
     for (const note of measure.notes) {
-      if (note.midi < 0) continue; // skip rests
+      if (note.midi < 0 || note.continuation || note.duration <= 0) continue;
 
       const noteStartSec = note.startTime;
-      const beats = DURATION_BEATS[note.durationType] * (note.dotted ? 1.5 : 1);
       const channel = note.channel ?? 0;
 
       const startTick = Math.round(
         ((noteStartSec - downbeat) / beatDuration) * TICKS_PER_QUARTER,
       );
-      const durationTicks = Math.round(beats * TICKS_PER_QUARTER);
+      const durationTicks = Math.max(1, Math.round(note.duration / beatDuration * TICKS_PER_QUARTER));
 
       // Velocity: map amplitude (0-1) to MIDI velocity (1-127), default 80
       const velocity = note.amplitude > 0

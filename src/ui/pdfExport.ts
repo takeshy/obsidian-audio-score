@@ -1,12 +1,11 @@
 /**
  * PDF export for sheet music scores.
- * Renders score to an offscreen high-resolution canvas and slices it
- * into A4 pages using jsPDF.
+ * Renders one A4 page at a time, reusing a bounded canvas.
  */
 
 import { jsPDF } from "jspdf";
 import { ScoreData } from "../types";
-import { renderScore, getSystemLayouts, RenderOptions, SystemLayout } from "./ScoreRenderer";
+import { renderSystems, getSystemLayouts, RenderOptions } from "./ScoreRenderer";
 import type { ChordAnnotation } from "../types";
 
 /** A4 dimensions in mm */
@@ -21,9 +20,6 @@ const MARGIN_RIGHT = 10;
 
 /** Title area height in mm (first page only) */
 const TITLE_HEIGHT = 12;
-
-/** Max canvas area (iOS Safari limit) */
-const MAX_CANVAS_AREA = 16_777_216;
 
 /** Target DPI for rendering */
 const TARGET_DPI = 150;
@@ -55,192 +51,40 @@ export async function exportScorePdf(
   };
 
   const layout = getSystemLayouts(score, renderOpts);
-  const { systems, staffHeight, systemGap, topMargin, bottomMargin } = layout;
-
-  if (systems.length === 0) return;
-
-  // Total canvas height
-  const totalHeight =
-    systems.length * (staffHeight + systemGap) + topMargin + bottomMargin;
-  const canvasW = Math.ceil(layout.canvasWidth);
-  const canvasH = Math.ceil(totalHeight);
-
-  // Determine effective DPI – reduce if canvas would exceed pixel limit
-  let dpi = TARGET_DPI;
-  if (canvasW * canvasH > MAX_CANVAS_AREA) {
-    const scale = Math.sqrt(MAX_CANVAS_AREA / (canvasW * canvasH));
-    dpi = Math.floor(TARGET_DPI * scale);
-  }
-
-  // Re-compute if DPI changed
-  const effectiveMmToPx = (mm: number) => (mm / 25.4) * dpi;
-  let finalCanvasW = canvasW;
-  let finalCanvasH = canvasH;
-  let finalRenderOpts = renderOpts;
-  let finalLayout = layout;
-
-  if (dpi !== TARGET_DPI) {
-    const newCanvasWidthPx = effectiveMmToPx(printW);
-    finalRenderOpts = { ...renderOpts, width: newCanvasWidthPx };
-    finalLayout = getSystemLayouts(score, finalRenderOpts);
-    const newTotalHeight =
-      finalLayout.systems.length * (finalLayout.staffHeight + finalLayout.systemGap) +
-      finalLayout.topMargin + finalLayout.bottomMargin;
-    finalCanvasW = Math.ceil(finalLayout.canvasWidth);
-    finalCanvasH = Math.ceil(newTotalHeight);
-  }
-
-  // Create offscreen canvas and render
+  if (!layout.systems.length) throw new Error("Empty score");
   const canvas = document.createElement("canvas");
-  canvas.width = finalCanvasW;
-  canvas.height = finalCanvasH;
+  canvas.width = Math.ceil(layout.canvasWidth);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Cannot create canvas context");
 
-  renderScore(ctx, score, finalRenderOpts);
-
-  // Split systems into pages
-  const pxToMm = (px: number) => (px * 25.4) / dpi;
-  const pages = splitIntoPages(
-    finalLayout.systems,
-    finalLayout.staffHeight,
-    finalLayout.systemGap,
-    finalLayout.topMargin,
-    pxToMm,
-    printH,
-    TITLE_HEIGHT,
-  );
-
-  // Create PDF
   const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-
-  for (let pageIdx = 0; pageIdx < pages.length; pageIdx++) {
-    if (pageIdx > 0) pdf.addPage();
-
-    const page = pages[pageIdx];
-    const isFirstPage = pageIdx === 0;
-
-    // Title on first page — rendered via Canvas to support CJK characters
-    if (isFirstPage && title) {
-      const titleImg = renderTitleImage(title, finalCanvasW, dpi);
-      const titleWMm = pxToMm(titleImg.width);
-      const titleHMm = pxToMm(titleImg.height);
-      const titleScale = printW / titleWMm;
-      pdf.addImage(
-        titleImg.toDataURL("image/png"), "PNG",
-        MARGIN_LEFT, MARGIN_TOP,
-        printW, titleHMm * titleScale,
-      );
-    }
-
-    // Slice the region of the full canvas for this page
-    const srcY = page.srcY;
-    const srcH = page.srcH;
-
-    if (srcH <= 0) continue;
-
-    // Create a temporary canvas for the slice
-    const sliceCanvas = document.createElement("canvas");
-    sliceCanvas.width = finalCanvasW;
-    sliceCanvas.height = Math.ceil(srcH);
-    const sliceCtx = sliceCanvas.getContext("2d");
-    if (!sliceCtx) continue;
-
-    // Fill white background
-    sliceCtx.fillStyle = "#ffffff";
-    sliceCtx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
-
-    // Draw the slice
-    sliceCtx.drawImage(
-      canvas,
-      0, srcY, finalCanvasW, srcH,
-      0, 0, finalCanvasW, srcH,
-    );
-
-    // Convert to data URL and add to PDF
-    const imgData = sliceCanvas.toDataURL("image/png");
-    const imgWMm = pxToMm(finalCanvasW);
-    const imgHMm = pxToMm(srcH);
-
-    // Scale to fit printable width
-    const scale = printW / imgWMm;
-    const destW = printW;
-    const destH = imgHMm * scale;
-
-    const destY = isFirstPage
-      ? MARGIN_TOP + TITLE_HEIGHT + 2
-      : MARGIN_TOP;
-
-    pdf.addImage(imgData, "PNG", MARGIN_LEFT, destY, destW, destH);
+  if (title) {
+    const image = renderTitleImage(title, canvas.width, TARGET_DPI);
+    pdf.addImage(image.toDataURL("image/png"), "PNG", MARGIN_LEFT, MARGIN_TOP,
+      printW, printW * image.height / image.width);
   }
+  const step = layout.staffHeight + layout.systemGap;
+  const top = Math.max(layout.topMargin, layout.systemGap / 2);
+  const bottom = layout.staffHeight + layout.systemGap / 2;
+  for (let first = 0; first < layout.systems.length;) {
+    if (first) pdf.addPage();
+    const extra = !first && title ? TITLE_HEIGHT + 2 : 0;
+    const available = mmToPx(printH - extra);
+    const count = Math.max(1, 1 + Math.floor((available - top - bottom) / step));
+    const page = layout.systems.slice(first, first + count)
+      .map((system, i) => ({ ...system, y: top + i * step }));
+    canvas.height = Math.ceil(page[page.length - 1].y + bottom);
+    renderSystems(ctx, score, page, renderOpts);
+    pdf.addImage(canvas.toDataURL("image/png"), "PNG", MARGIN_LEFT, MARGIN_TOP + extra,
+      printW, printW * canvas.height / canvas.width);
+    first += page.length;
+  }
+  canvas.width = canvas.height = 0;
 
   // Download
   const safeName = title.replace(/[^a-zA-Z0-9_\-\u3000-\u9FFF\u3040-\u309F\u30A0-\u30FF]/g, "_") || "score";
   if (save) await save(`${title || "score"}.pdf`, pdf.output("arraybuffer"));
   else pdf.save(`${safeName}.pdf`);
-}
-
-interface PageSlice {
-  srcY: number; // source Y in canvas pixels
-  srcH: number; // source height in canvas pixels
-}
-
-/**
- * Split systems into pages that fit within the printable height.
- */
-function splitIntoPages(
-  systems: SystemLayout[],
-  staffHeight: number,
-  systemGap: number,
-  topMargin: number,
-  pxToMm: (px: number) => number,
-  printHeightMm: number,
-  titleHeightMm: number,
-): PageSlice[] {
-  const pages: PageSlice[] = [];
-
-  let currentPageSystems: SystemLayout[] = [];
-  let isFirstPage = true;
-
-  for (let i = 0; i < systems.length; i++) {
-    currentPageSystems.push(systems[i]);
-
-    // Calculate the height of current page systems in mm
-    const firstSysY = currentPageSystems[0].y;
-    const lastSysY = currentPageSystems[currentPageSystems.length - 1].y;
-    const heightPx = lastSysY - firstSysY + staffHeight + systemGap / 2;
-    const heightMm = pxToMm(heightPx);
-
-    const availableH = isFirstPage
-      ? printHeightMm - titleHeightMm - 2
-      : printHeightMm;
-
-    if (heightMm > availableH && currentPageSystems.length > 1) {
-      // Remove last system and finalize this page
-      currentPageSystems.pop();
-
-      const pageSrcY = isFirstPage ? 0 : currentPageSystems[0].y - systemGap / 2;
-      const pageLastY = currentPageSystems[currentPageSystems.length - 1].y;
-      const pageSrcH = pageLastY - pageSrcY + staffHeight + systemGap / 2;
-
-      pages.push({ srcY: Math.max(0, pageSrcY), srcH: pageSrcH });
-
-      // Start new page with the removed system
-      currentPageSystems = [systems[i]];
-      isFirstPage = false;
-    }
-  }
-
-  // Remaining systems
-  if (currentPageSystems.length > 0) {
-    const pageSrcY = isFirstPage ? 0 : currentPageSystems[0].y - systemGap / 2;
-    const pageLastY = currentPageSystems[currentPageSystems.length - 1].y;
-    const pageSrcH = pageLastY - pageSrcY + staffHeight + systemGap / 2;
-
-    pages.push({ srcY: Math.max(0, pageSrcY), srcH: pageSrcH });
-  }
-
-  return pages;
 }
 
 /**

@@ -3,7 +3,7 @@
  * Uses a look-ahead scheduler to handle scores of any length.
  */
 
-import { ScoreData, DURATION_BEATS } from "../types";
+import { ScoreData } from "../types";
 import { midiToFrequency } from "./musicTheory";
 
 export interface PlaybackHandle {
@@ -44,8 +44,6 @@ export function playScore(score: ScoreData, startMeasure?: number): PlaybackHand
   }
   let stopped = false;
 
-  const beatDuration = 60 / score.bpm;
-
   // How far ahead (seconds) to schedule notes
   const SCHEDULE_AHEAD = 1.0;
   // How often (ms) the scheduler runs
@@ -56,7 +54,7 @@ export function playScore(score: ScoreData, startMeasure?: number): PlaybackHand
     ? score.measures.filter((m) => m.number >= startMeasure)
     : score.measures;
   const allNotes = filteredMeasures
-    .flatMap((m) => m.notes)
+    .flatMap((m) => m.notes.filter(n => !n.continuation || m.number === startMeasure))
     .filter((n) => n.midi >= 0)
     .sort((a, b) => a.startTime - b.startTime);
   // Analysis results retain their source-audio timeline and can begin with a
@@ -77,8 +75,7 @@ export function playScore(score: ScoreData, startMeasure?: number): PlaybackHand
   let resolveFinished: (() => void) | null = null;
 
   function scheduleNote(note: (typeof allNotes)[number]) {
-    const dur =
-      DURATION_BEATS[note.durationType] * (note.dotted ? 1.5 : 1) * beatDuration;
+    const dur = note.duration;
     if (dur <= 0) return;
 
     const noteStart = baseTime + note.startTime;

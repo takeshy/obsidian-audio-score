@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { exportScoreToMidi } from "./midiExport";
+import { withChordNames } from "./chordNames";
 import { parseMidi } from "./midiImport";
 import { ScoreData } from "../types";
 
@@ -194,5 +195,75 @@ describe("MIDI timing and channel regressions", () => {
     const bytes = exportScoreToMidi(score);
     expect(new DataView(bytes.buffer).getUint32(18)).toBe(bytes.length - 22);
     expect(bytes.length).toBeGreaterThan(160000);
+  });
+});
+
+describe("MIDI performance and written time", () => {
+  const on = [0x90, 60, 96], off = [0x80, 60, 0];
+
+  it("keeps all 13 downbeats in their own bars at 100 BPM", () => {
+    const score = parseMidi(trackFile([
+      0, 255, 81, 3, 9, 39, 192,
+      ...Array.from({ length: 13 }, (_, i) =>
+        [...(i ? [130, 32] : [0]), ...on, 96, ...off]).flat(),
+    ]));
+    expect(score.measures.map(m => m.notes.filter(n => n.midi >= 0).length)).toEqual(Array(13).fill(1));
+  });
+
+  it("preserves program, pedal, pitch bend, exact ticks and long notes", () => {
+    const bytes = trackFile([0, 192, 5, 0, 176, 64, 127, 0, 224, 0, 69, 0, ...on, 134, 0, ...off]);
+    const score = parseMidi(bytes);
+    expect(exportScoreToMidi(score)).toEqual(bytes);
+    expect(score.totalDuration).toBe(4);
+    expect(score.measures).toHaveLength(2);
+    expect(score.measures[0].notes[0]).toMatchObject({ tieToNext: true, duration: 4, durationType: "whole" });
+    expect(score.measures[1].notes).toMatchObject([{ continuation: true, duration: 2 }]);
+    expect(JSON.stringify(score)).not.toContain("sourceMidi");
+  });
+
+  it("preserves the original MIDI after assigning offline chord names", () => {
+    const bytes = trackFile([
+      0, 192, 5, 0, 176, 64, 127, 0, ...on, 0, 144, 64, 96, 0, 144, 67, 96,
+      96, ...off, 0, 128, 64, 0, 0, 128, 67, 0,
+    ]);
+    const score = withChordNames(parseMidi(bytes));
+    expect(score.chordAnnotations?.[0].chordName).toBe("C");
+    expect(exportScoreToMidi(score)).toEqual(bytes);
+    expect(JSON.stringify(score)).not.toContain("sourceMidi");
+  });
+
+  it("uses actual durations when generating MIDI, without retriggering ties", () => {
+    const score = makeScore();
+    score.measures[0].notes = [{ ...score.measures[0].notes[0], duration: 4.125 }];
+    const result = parseMidi(exportScoreToMidi(score));
+    expect(result.totalDuration).toBe(4.125);
+    expect(result.measures).toHaveLength(3);
+    const again = parseMidi(exportScoreToMidi({ ...result }));
+    expect(again.measures[0].notes[0].duration).toBe(4.125);
+    expect(again.measures[2].notes[0].continuation).toBe(true);
+  });
+
+  it("does not turn a zero-length note into a whole note", () => {
+    expect(parseMidi(trackFile([0, ...on, 0, ...off])).measures).toHaveLength(0);
+  });
+
+  it("uses ticks for meter and the full tempo map for the playback clock", () => {
+    const score = parseMidi(trackFile([
+      0, ...on, 131, 0, ...off,
+      0, 255, 81, 3, 15, 66, 64,
+      0, ...on, 131, 0, ...off,
+      0, 255, 88, 4, 3, 3, 24, 8,
+      0, ...on, 129, 16, ...off,
+    ]));
+    expect(score.bpm).toBe(120);
+    expect(score.measures.map(m => [m.startTime, m.endTime, m.totalBeats, m.beatUnit]))
+      .toEqual([[0, 2, 4, 4], [2, 6, 4, 4], [6, 7.5, 3, 8]]);
+    expect(score.measures[1].notes[0]).toMatchObject({ durationType: "whole", duration: 4 });
+  });
+
+  it("rejects invalid timing and truncated events before drawing", () => {
+    expect(() => parseMidi(trackFile([0, 255, 88, 4, 4, 33, 24, 8]))).toThrow();
+    expect(() => parseMidi(trackFile([0, 255, 81, 3, 0, 0, 0]))).toThrow();
+    expect(() => parseMidi(trackFile([0, 255, 1, 64]))).toThrow();
   });
 });

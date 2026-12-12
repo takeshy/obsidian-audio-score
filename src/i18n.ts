@@ -11,6 +11,8 @@ export interface Translations {
   exportSuccess: string;
   exportError: string;
   noNotes: string;
+  textExport: string;
+  abort: string;
   totalNotes: string;
   duration: string;
   bpm: string;
@@ -88,6 +90,8 @@ const en: Translations = {
   exportSuccess: "Exported successfully",
   exportError: "Export failed",
   noNotes: "No notes detected. Try adjusting the threshold settings.",
+  textExport: "Text",
+  abort: "Cancel",
   totalNotes: "Notes",
   duration: "Duration",
   bpm: "BPM",
@@ -110,7 +114,7 @@ const en: Translations = {
   beatsPerMeasure: "Beats per Measure",
   beatUnit: "Beat Unit",
   bpmOverride: "BPM Override",
-  bpmOverrideHint: "0 = auto-detect",
+  bpmOverrideHint: "0 = auto-detect, 4–300 BPM",
   pitchRange: "Pitch Range",
   pitchRangeAll: "All (full range)",
   pitchRangeCutBass: "Cut Bass (C3+)",
@@ -157,6 +161,8 @@ const ja: Translations = {
   exportSuccess: "エクスポート成功",
   exportError: "エクスポート失敗",
   noNotes: "音符が検出されませんでした。閾値設定を調整してください。",
+  textExport: "テキスト",
+  abort: "中止",
   totalNotes: "音符数",
   duration: "長さ",
   bpm: "BPM",
@@ -179,7 +185,7 @@ const ja: Translations = {
   beatsPerMeasure: "拍子（分子）",
   beatUnit: "拍子（分母）",
   bpmOverride: "BPM 指定",
-  bpmOverrideHint: "0 = 自動検出",
+  bpmOverrideHint: "0 = 自動検出、4〜300 BPM",
   pitchRange: "音域フィルタ",
   pitchRangeAll: "全帯域",
   pitchRangeCutBass: "低音カット (C3以上)",

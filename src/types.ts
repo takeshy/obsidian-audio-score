@@ -10,6 +10,9 @@ export interface DetectedNote {
   midi: number;
   /** MIDI channel for imported notes (0–15). */
   channel?: number;
+  /** Continuations are displayed in later bars, without a new attack. */
+  continuation?: boolean;
+  tieToNext?: boolean;
   /** Note name (e.g. "C4", "F#5") */
   name: string;
   /** Start time in seconds */
@@ -47,6 +50,10 @@ export const DURATION_BEATS: Record<DurationType, number> = {
 
 /** A measure containing notes */
 export interface Measure {
+  /** Optional explicit timeline for tempo and meter changes. */
+  startTime?: number;
+  endTime?: number;
+  beatUnit?: number;
   /** Measure number (1-based) */
   number: number;
   /** Notes in this measure */
@@ -77,6 +84,8 @@ export interface ChordAnnotation {
 
 /** Complete score data */
 export interface ScoreData {
+  /** Keep the original MIDI events for lossless re-export. */
+  readonly sourceMidi?: Uint8Array;
   /** Detected BPM */
   bpm: number;
   /** Beats per measure (time signature numerator) */

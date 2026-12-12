@@ -147,6 +147,17 @@ describe("parseAudioScore", () => {
   it("reopens saved scores that predate chord annotations", () => {
     const score = parseScoreText(SAMPLE_SCORE)!;
     expect(parseAudioScore(JSON.stringify(score))).toEqual(score);
+    expect(parseAudioScore(JSON.stringify({ ...score, beatUnit: undefined }))).toEqual(score);
+  });
+
+  it("keeps a saved chord aligned when a missing tie is added to an older score", () => {
+    const score = parseScoreText("BPM: 120\nM1: C4(whole)\nM2: E4(quarter) G4(half)")!;
+    score.measures[0].notes[0].duration = 2.5;
+    for (const note of score.measures[1].notes) note.startTime += 0.5;
+    score.chordAnnotations = [{ measureNumber: 2, beatIndex: 0, chordName: "C/E" }];
+    const reopened = parseAudioScore(JSON.stringify(score));
+    expect(reopened.measures[1].notes[0].continuation).toBe(true);
+    expect(reopened.chordAnnotations?.[0]).toMatchObject({ beatIndex: 1, chordName: "C/E" });
   });
 
   it("rejects incomplete notes and invalid tempos before rendering", () => {

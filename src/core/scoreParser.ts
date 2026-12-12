@@ -14,6 +14,7 @@
  */
 
 import {
+  ChordAnnotation,
   ScoreData,
   DetectedNote,
   Measure,
@@ -22,25 +23,8 @@ import {
   KeySignature,
   ClefType,
 } from "../types";
-import { measureSeconds, midiToFrequency } from "./musicTheory";
-
-/** Read the persisted score format before passing it to the renderer or player. */
-export function parseAudioScore(json: string): ScoreData {
-  const score: ScoreData = JSON.parse(json);
-  if (!score?.key || !Number.isFinite(score.bpm) || score.bpm <= 0 ||
-      !Number.isFinite(score.totalDuration) || !Number.isFinite(score.beatsPerMeasure) ||
-      score.beatsPerMeasure <= 0 || (score.beatUnit != null && (!Number.isFinite(score.beatUnit) || score.beatUnit <= 0)) ||
-      !Array.isArray(score.measures) ||
-      !score.measures.every(m => Number.isFinite(m?.number) && Array.isArray(m.notes) &&
-        m.notes.every(n => Number.isInteger(n?.midi) && n.midi >= -1 && n.midi <= 127 &&
-          Number.isFinite(n.startTime) && Number.isFinite(n.duration))) ||
-      (score.chordAnnotations != null && (!Array.isArray(score.chordAnnotations) ||
-        !score.chordAnnotations.every(chord => typeof chord?.chordName === "string")))) {
-    throw new Error("Invalid Audio Score file.");
-  }
-  score.beatUnit ??= 4;
-  return score;
-}
+import { fillRests } from "./noteSegmenter";
+import { MAX_MEASURES, MAX_NOTES, measureSeconds, midiToFrequency, splitIntoMeasures } from "./musicTheory";
 
 /** A beat position: one or more notes sharing the same startTime. */
 export interface BeatGroup {
@@ -283,4 +267,82 @@ export function parseScoreText(text: string): ScoreData | null {
   if (!hasMeasures) return null;
 
   return { bpm, beatsPerMeasure, beatUnit, key, clef, measures, totalDuration };
+}
+
+export function validAnnotation(item: unknown): item is ChordAnnotation {
+  if (!item || typeof item !== "object") return false;
+  const a = item as ChordAnnotation;
+  return Number.isInteger(a.measureNumber) && a.measureNumber >= 1 &&
+    Number.isInteger(a.beatIndex) && a.beatIndex >= 0 &&
+    typeof a.chordName === "string" && a.chordName.length > 0 && a.chordName.length <= 128;
+}
+
+/** Validate before rendering or generating rests. Never trust serialized binary data. */
+export function parseAudioScore(text: string): ScoreData {
+  const score: ScoreData = JSON.parse(text);
+  // Early .audioscore files implicitly used quarter-note beats.
+  if (score && typeof score === "object") score.beatUnit ??= 4;
+  const invalid = () => { throw new Error("Invalid Audio Score file."); };
+  const validUnit = (n: number) => Number.isInteger(n) && n >= 1 && n <= 128 && !(n & (n - 1));
+  const validTime = (n: number) => Number.isFinite(n) && n >= 0 && n <= 86400 * 7;
+  if (!score || !Number.isFinite(score.bpm) || score.bpm < 1 || score.bpm > 1000 ||
+      !Number.isInteger(score.beatsPerMeasure) || score.beatsPerMeasure < 1 ||
+      score.beatsPerMeasure > 255 || !validUnit(score.beatUnit) || !validTime(score.totalDuration) ||
+      !score.key || typeof score.key.root !== "string" || !["major", "minor"].includes(score.key.mode) ||
+      !["treble", "bass"].includes(score.clef) ||
+      !Number.isInteger(score.key.accidentals) || Math.abs(score.key.accidentals) > 7 ||
+      "sourceMidi" in score || !Array.isArray(score.measures) || score.measures.length > MAX_MEASURES ||
+      (score.downbeatOffset != null && (!Number.isFinite(score.downbeatOffset) ||
+        score.downbeatOffset < -1 || score.downbeatOffset > 86400 * 7)) ||
+      (score.chordAnnotations != null && (!Array.isArray(score.chordAnnotations) ||
+        score.chordAnnotations.length > MAX_NOTES || !score.chordAnnotations.every(validAnnotation)))) invalid();
+
+  const bar = measureSeconds(score.bpm, score.beatsPerMeasure, score.beatUnit);
+  const origin = score.downbeatOffset ?? 0;
+  let count = 0;
+  let legacyTies = false;
+  for (const [index, m] of score.measures.entries()) {
+    const start = origin + index * bar;
+    const end = start + bar;
+    if (!m || m.number !== index + 1 || !Array.isArray(m.notes) ||
+        (count += m.notes.length) > MAX_NOTES ||
+        (m.startTime != null && (!Number.isFinite(m.startTime) || Math.abs(m.startTime - start) > 1e-6)) ||
+        (m.endTime != null && (!Number.isFinite(m.endTime) || Math.abs(m.endTime - end) > 1e-6)) ||
+        (m.beatUnit != null && m.beatUnit !== score.beatUnit)) invalid();
+    m.totalBeats = score.beatsPerMeasure;
+    for (const n of m.notes) {
+      if (!n || !Number.isInteger(n.midi) || n.midi < -1 || n.midi > 127 ||
+          !Number.isFinite(n.startTime) || n.startTime < start - 1e-6 || n.startTime > end + 1e-6 ||
+          !validTime(n.duration) || n.duration <= 0 || !VALID_DURATIONS.has(n.durationType) ||
+          (n.channel != null && (!Number.isInteger(n.channel) || n.channel < 0 || n.channel > 15)) ||
+          (n.amplitude != null && !Number.isFinite(n.amplitude)) ||
+          (n.name != null && typeof n.name !== "string") ||
+          (n.continuation != null && typeof n.continuation !== "boolean") ||
+          (n.tieToNext != null && typeof n.tieToNext !== "boolean")) invalid();
+      if (m.startTime == null && n.midi >= 0 && n.startTime + n.duration > end + 1e-8) legacyTies = true;
+    }
+  }
+  if (legacyTies) {
+    // In older scores, a rest may disappear when a tie is inserted. Preserve
+    // saved chord labels by locating their original onsets in the new groups.
+    const original = score.measures;
+    const notes = score.measures.flatMap(m => m.notes.filter(n => n.midi >= 0 && !n.continuation));
+    score.measures = splitIntoMeasures(notes.sort((a, b) => a.startTime - b.startTime),
+      score.bpm, score.beatsPerMeasure, origin, score.beatUnit);
+    fillRests(score.measures, score.bpm, score.beatsPerMeasure, origin, score.beatUnit);
+    if (score.chordAnnotations?.length) {
+      const oldBeats = original.map(m => groupBeats(m.notes));
+      const newBeats = score.measures.map(m => groupBeats(m.notes));
+      for (const chord of score.chordAnnotations) {
+        const barIndex = chord.measureNumber - 1;
+        const time = oldBeats[barIndex]?.[chord.beatIndex]?.notes[0].startTime;
+        if (time == null) continue;
+        const index = newBeats[barIndex]?.findIndex(b => Math.abs(b.notes[0].startTime - time) <= CHORD_TOLERANCE);
+        if (index >= 0) chord.beatIndex = index;
+      }
+    }
+    return score;
+  }
+  fillRests(score.measures, score.bpm, score.beatsPerMeasure, origin, score.beatUnit);
+  return score;
 }

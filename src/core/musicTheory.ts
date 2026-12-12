@@ -97,6 +97,7 @@ export function quantizeDuration(
   durationSec: number,
   bpm: number
 ): { type: DurationType; dotted: boolean } {
+  if (durationSec <= 0) return { type: "thirty_second", dotted: false };
   const beatDuration = 60 / bpm; // duration of one quarter note in seconds
   const beats = durationSec / beatDuration;
 
@@ -252,7 +253,7 @@ export function detectDownbeatOffset(
 
   // Snap the first onset to the winning grid
   const gridUnits = (onsetTimes[0] - bestPhase) / subdivision;
-  return Math.round(gridUnits) * subdivision + bestPhase;
+  return Math.max(0, Math.round(gridUnits) * subdivision + bestPhase);
 }
 
 /**
@@ -281,47 +282,59 @@ export function measureSeconds(bpm: number, numerator: number, denominator: numb
   return (60 / bpm) * numerator * (4 / denominator);
 }
 
-/** Split notes into measures based on BPM and time signature. */
+// Bound expansion of sparse scores and sustained notes independently of input size.
+export const MAX_MEASURES = 10_000;
+export const MAX_NOTES = 500_000;
+
+/** Inputs are sorted onsets in seconds, or quarter notes at a nominal 60 BPM. */
 export function splitIntoMeasures(
-  notes: DetectedNote[],
-  bpm: number,
-  beatsPerMeasure: number,
-  downbeatOffset: number = 0,
-  beatUnit: number = 4,
+  notes: DetectedNote[], bpm: number, beatsPerMeasure: number,
+  downbeatOffset = 0, beatUnit = 4,
+  changes: { time: number; numerator: number; denominator: number }[] = [],
 ): Measure[] {
-  if (notes.length === 0) return [];
-
-  const measureDuration = measureSeconds(bpm, beatsPerMeasure, beatUnit);
   const measures: Measure[] = [];
-
-  let currentMeasure: DetectedNote[] = [];
-  let measureStart = downbeatOffset;
-  let measureNum = 1;
-
-  for (const note of notes) {
-    // If note starts in a new measure
-    while (note.startTime >= measureStart + measureDuration) {
-      measures.push({
-        number: measureNum,
-        notes: currentMeasure,
-        totalBeats: beatsPerMeasure,
-      });
-      measureNum++;
-      measureStart += measureDuration;
-      currentMeasure = [];
+  const epsilon = 1e-8;
+  const end = notes.reduce((max, n) => Math.max(max, n.startTime + n.duration), downbeatOffset);
+  let origin = downbeatOffset;
+  let bar = 0;
+  let change = 0;
+  let start = origin;
+  while (start < end - epsilon) {
+    if (measures.length >= MAX_MEASURES) throw new Error("Too many measures");
+    while (change < changes.length && changes[change].time <= start + epsilon) {
+      const meter = changes[change++];
+      beatsPerMeasure = meter.numerator;
+      beatUnit = meter.denominator;
+      origin = start;
+      bar = 0;
     }
-    currentMeasure.push(note);
+    // Measure from the meter origin to avoid accumulating floating-point error.
+    const next = Math.min(changes[change]?.time ?? Infinity,
+      origin + ++bar * measureSeconds(bpm, beatsPerMeasure, beatUnit));
+    if (!(next > start)) throw new Error("Invalid measure duration");
+    measures.push({ number: measures.length + 1, notes: [], totalBeats: beatsPerMeasure,
+      beatUnit, startTime: start, endTime: next });
+    start = next;
   }
 
-  // Push remaining notes
-  if (currentMeasure.length > 0) {
-    measures.push({
-      number: measureNum,
-      notes: currentMeasure,
-      totalBeats: beatsPerMeasure,
-    });
+  let first = 0;
+  let count = 0;
+  for (const note of notes) {
+    if (note.duration <= 0) continue;
+    while (first < measures.length && note.startTime >= measures[first].endTime! - epsilon) first++;
+    const finish = note.startTime + note.duration;
+    for (let index = first; index < measures.length; index++) {
+      const measure = measures[index];
+      if (++count > MAX_NOTES) throw new Error("Too many notes");
+      const onset = index === first ? note.startTime : measure.startTime!;
+      const tied = finish > measure.endTime! + epsilon;
+      const { type, dotted } = quantizeDuration(Math.min(finish, measure.endTime!) - onset, bpm);
+      // Retain the full remaining sound for playback, even from a continuation.
+      measure.notes.push({ ...note, startTime: onset, duration: finish - onset, durationType: type, dotted,
+        continuation: index > first || undefined, tieToNext: tied || undefined });
+      if (!tied) break;
+    }
   }
-
   return measures;
 }
 

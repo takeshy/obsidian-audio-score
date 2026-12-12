@@ -22,7 +22,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
     setState, getState,
     score,
     chordAnnotations,
-    fileName,
+    exportBase,
     playbackHandle,
   } = useStore();
 
@@ -39,7 +39,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
     handle?.stop();
     if (handle && getState().playbackHandle === handle) setState({ playbackHandle: null });
     ownedPlaybackRef.current = null;
-  }, []);
+  }, [score, getState, setState]);
 
   // Highlight current measure during playback
   React.useEffect(() => {
@@ -49,14 +49,15 @@ export function MainView({ language, savePdf }: MainViewProps) {
     }
     const measureDuration = measureSeconds(score.bpm, score.beatsPerMeasure, score.beatUnit);
     const downbeat = score.downbeatOffset ?? 0;
+    const starts = score.measures.map((m, index) => m.startTime ?? downbeat + index * measureDuration);
     let prevMeasure = -1;
     let rafId = 0;
 
     function tick() {
       if (!playbackHandle) return;
       const absTime = playbackHandle.getElapsed();
-      const idx = Math.floor((absTime - downbeat) / measureDuration);
-      const m = Math.max(1, Math.min(idx + 1, score!.measures.length));
+      let m = Math.max(1, prevMeasure);
+      while (m < starts.length && starts[m] <= absTime + 1e-8) m++;
       if (m !== prevMeasure) {
         prevMeasure = m;
         setHighlightMeasure(m);
@@ -124,6 +125,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
     if (size.width * dpr * size.height * dpr > MAX_CANVAS_AREA) {
       effectiveDpr = Math.sqrt(MAX_CANVAS_AREA / (size.width * size.height));
     }
+    effectiveDpr = Math.min(effectiveDpr, 32760 / size.height);
     canvas.width = Math.floor(size.width * effectiveDpr);
     canvas.height = Math.floor(size.height * effectiveDpr);
     canvas.style.width = `${size.width}px`;
@@ -134,11 +136,6 @@ export function MainView({ language, savePdf }: MainViewProps) {
   }, [score, chordAnnotations, canvasWidth, getColors, highlightMeasure]);
 
   const startPlayback = React.useCallback((startMeasure?: number) => {
-    console.info("[Audio Score] main view starting playback", {
-      startMeasure: startMeasure ?? 1,
-      measures: score?.measures.length ?? 0,
-      notes: score?.measures.reduce((total, measure) => total + measure.notes.length, 0) ?? 0,
-    });
     playbackHandle?.stop();
     const handle = playScore(score!, startMeasure);
     ownedPlaybackRef.current = handle;
@@ -188,10 +185,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
     if (!score || pdfExporting) return;
     setPdfExporting(true);
     try {
-      const title = fileName
-        ? fileName.replace(/\.[^.]+$/, "")
-        : "Score";
-      await exportScorePdf(score, title, chordAnnotations, savePdf);
+      await exportScorePdf(score, exportBase, chordAnnotations, savePdf);
       setSaveMsg(i.savePdfSuccess);
       setTimeout(() => setSaveMsg(""), 3000);
     } catch (err) {
@@ -201,7 +195,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
     } finally {
       setPdfExporting(false);
     }
-  }, [score, fileName, chordAnnotations, i, pdfExporting, savePdf]);
+  }, [score, exportBase, chordAnnotations, i, pdfExporting, savePdf]);
 
   return (
     <div className="audio-score-main" ref={containerRef}>

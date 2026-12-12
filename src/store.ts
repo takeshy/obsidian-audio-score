@@ -5,12 +5,12 @@ import type { PlaybackHandle } from "./core/player";
 export interface StoreState {
   score: ScoreData | null;
   chordAnnotations: ChordAnnotation[];
-  fileName: string;
+  exportBase: string;
   playbackHandle: PlaybackHandle | null;
 }
 
 export function createScoreStore() {
-  let state: StoreState = { score: null, chordAnnotations: [], fileName: "", playbackHandle: null };
+  let state: StoreState = { score: null, chordAnnotations: [], exportBase: "", playbackHandle: null };
   const listeners = new Set<() => void>();
   return {
     getState: () => state,

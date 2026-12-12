@@ -14,6 +14,7 @@
  *   0: drums  1: bass  2: other  3: vocals  4: guitar  5: piano
  */
 
+import { workerRequest } from "./workerRequest";
 import { deleteTemporary, getTemporary, saveTemporary } from "../storage/idb";
 import { StemName } from "../types";
 
@@ -126,27 +127,6 @@ type WorkerMsg =
   | { msg: "SEPARATED"; channels: ArrayBuffer[] }
   | { msg: "ERROR"; error: string };
 
-function workerSend(
-  worker: Worker,
-  data: object,
-  transfer: Transferable[],
-  waitFor: string,
-): Promise<WorkerMsg> {
-  return new Promise((resolve, reject) => {
-    const listener = (e: MessageEvent<WorkerMsg>) => {
-      if (e.data.msg === waitFor) {
-        worker.removeEventListener("message", listener);
-        resolve(e.data);
-      } else if (e.data.msg === "ERROR") {
-        worker.removeEventListener("message", listener);
-        reject(new Error((e.data as { msg: "ERROR"; error: string }).error));
-      }
-    };
-    worker.addEventListener("message", listener);
-    worker.postMessage(data, transfer);
-  });
-}
-
 /** Validate WASM magic bytes: \0asm (00 61 73 6d). */
 function isValidWasm(buf: ArrayBuffer): boolean {
   if (buf.byteLength < 4) return false;
@@ -241,29 +221,26 @@ async function fetchWithCache(
   return buffer;
 }
 
-/** Create a fresh worker, load WASM runtime, model weights, and pre-allocate I/O buffers. */
-async function createInitedWorker(
+/** Load WASM and model weights, then pre-allocate the worker I/O buffers. */
+async function initializeWorker(
+  w: Worker,
   wasmJsBuffer: ArrayBuffer,
   wasmBinaryBuffer: ArrayBuffer,
   modelBuffer: ArrayBuffer,
   maxChunkLen: number,
-): Promise<Worker> {
-  const blob = new Blob([WORKER_CODE], { type: "application/javascript" });
-  const url = URL.createObjectURL(blob);
-  const w = new Worker(url);
-  URL.revokeObjectURL(url);
+  signal?: AbortSignal,
+): Promise<void> {
   const wasmJs = wasmJsBuffer.slice(0);
   const wasmBin = wasmBinaryBuffer.slice(0);
-  await workerSend(
+  await workerRequest<WorkerMsg>(
     w,
     { msg: "LOAD_WASM", wasmJsBuffer: wasmJs, wasmBinaryBuffer: wasmBin },
     [wasmJs, wasmBin],
-    "WASM_READY",
+    "WASM_READY", signal,
   );
   const model = modelBuffer.slice(0);
-  await workerSend(w, { msg: "INIT_MODEL", modelBuffer: model }, [model], "MODEL_READY");
-  await workerSend(w, { msg: "ALLOC", maxLen: maxChunkLen }, [], "ALLOC_DONE");
-  return w;
+  await workerRequest<WorkerMsg>(w, { msg: "INIT_MODEL", modelBuffer: model }, [model], "MODEL_READY", signal);
+  await workerRequest<WorkerMsg>(w, { msg: "ALLOC", maxLen: maxChunkLen }, [], "ALLOC_DONE", signal);
 }
 
 /** Serialize 12 same-length Float32Array channels into a single Blob. */
@@ -276,13 +253,12 @@ async function deserializeStemChannels(
   blob: Blob,
   stemIndex: number,
 ): Promise<{ L: ArrayBuffer; R: ArrayBuffer }> {
-  const buf = await blob.arrayBuffer();
-  const bytesPerCh = buf.byteLength / NUM_CHANNELS;
+  const bytesPerCh = blob.size / NUM_CHANNELS;
   const baseL = stemIndex * 2 * bytesPerCh;
   const baseR = (stemIndex * 2 + 1) * bytesPerCh;
   return {
-    L: buf.slice(baseL, baseL + bytesPerCh),
-    R: buf.slice(baseR, baseR + bytesPerCh),
+    L: await blob.slice(baseL, baseL + bytesPerCh).arrayBuffer(),
+    R: await blob.slice(baseR, baseR + bytesPerCh).arrayBuffer(),
   };
 }
 
@@ -330,7 +306,9 @@ export async function separateAll(
   fetchAsset: (name: string) => Promise<ArrayBuffer>,
   onProgress?: (p: SeparationProgress) => void,
   numWorkers: number = DEFAULT_NUM_WORKERS,
+  signal?: AbortSignal,
 ): Promise<Record<StemName, AudioBuffer>> {
+  signal?.throwIfAborted();
   const sessionId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
   // ── 1. Resample ──────────────────────────────────────────────────────────
@@ -339,13 +317,16 @@ export async function separateAll(
 
   // ── 2. Fetch shared assets ────────────────────────────────────────────────
   onProgress?.({ stage: "downloading_wasm", percent: 0 });
+  signal?.throwIfAborted();
   const wasmJsBuffer = await fetchWithCache(
     "demucs_wasm_js_v2", "demucs_onnx_simd.js", fetchAsset,
   );
   onProgress?.({ stage: "downloading_wasm", percent: 50 });
+  signal?.throwIfAborted();
   const wasmBinaryRaw = await fetchWithCache(
     "demucs_wasm_bin_v3", "demucs_onnx_simd.wasm", fetchAsset, isValidWasm,
   );
+  signal?.throwIfAborted();
   const wasmBinaryBuffer = patchWasmInitialMemory(wasmBinaryRaw);
   onProgress?.({ stage: "downloading_wasm", percent: 100 });
 
@@ -356,6 +337,7 @@ export async function separateAll(
   onProgress?.({ stage: "downloading_model", percent: 100 });
 
   // ── 3. Build overlapping chunk descriptors (≤30 s core each) ────────────
+  signal?.throwIfAborted();
   const ch0 = resampled.getChannelData(0);
   const ch1 = resampled.getChannelData(resampled.numberOfChannels > 1 ? 1 : 0);
 
@@ -385,20 +367,19 @@ export async function separateAll(
   let doneCount = 0;
   let nextChunk = 0;
 
+  const blobUrl = URL.createObjectURL(new Blob([WORKER_CODE], { type: "application/javascript" }));
   try {
-    const workers = await Promise.all(
-      Array.from({ length: actualWorkers }, async () => {
-        const w = await createInitedWorker(wasmJsBuffer, wasmBinaryBuffer, modelBuffer, maxChunkLen);
-        created.push(w);
-        return w;
-      }),
-    );
+    for (let i = 0; i < actualWorkers; i++) created.push(new Worker(blobUrl));
+    await Promise.all(created.map(worker =>
+      initializeWorker(worker, wasmJsBuffer, wasmBinaryBuffer, modelBuffer, maxChunkLen, signal)
+    ));
 
     onProgress?.({ stage: "initializing", percent: 100 });
     onProgress?.({ stage: "separating", percent: 0 });
 
     async function workerLoop(w: Worker): Promise<void> {
       while (nextChunk < nChunks) {
+        signal?.throwIfAborted();
         const idx = nextChunk++;
         const chunk = chunks[idx];
         const L = new Float32Array(chunk.L!);
@@ -406,11 +387,11 @@ export async function separateAll(
         chunk.L = null;
         chunk.R = null;
 
-        const result = (await workerSend(
+        const result = (await workerRequest<WorkerMsg>(
           w,
           { msg: "PROCESS", leftChannel: L.buffer, rightChannel: R.buffer },
           [L.buffer, R.buffer],
-          "SEPARATED",
+          "SEPARATED", signal,
         )) as { msg: "SEPARATED"; channels: ArrayBuffer[] };
 
         await saveTemporary(
@@ -423,13 +404,13 @@ export async function separateAll(
       }
     }
 
-    await Promise.all(workers.map((w) => workerLoop(w)));
+    await Promise.all(created.map((w) => workerLoop(w)));
   } catch (e) {
-    for (let i = 0; i < nChunks; i++) {
-      deleteTemporary(`${CHUNK_IDB_PREFIX}${sessionId}_${i}`).catch(() => {});
-    }
+    created.splice(0).forEach(worker => worker.terminate());
+    await Promise.all(chunks.map((_, i) => deleteTemporary(`${CHUNK_IDB_PREFIX}${sessionId}_${i}`).catch(() => {})));
     throw e;
   } finally {
+    URL.revokeObjectURL(blobUrl);
     created.forEach(w => w.terminate());
   }
 
@@ -437,61 +418,64 @@ export async function separateAll(
   const CF = CROSSFADE_SAMPLES;
   const stems = {} as Record<StemName, AudioBuffer>;
 
-  for (let s = 0; s < NUM_STEMS; s++) {
-    const outL = new Float32Array(totalFrames);
-    const outR = new Float32Array(totalFrames);
+  try {
+    for (let s = 0; s < NUM_STEMS; s++) {
+      signal?.throwIfAborted();
+      const outL = new Float32Array(totalFrames);
+      const outR = new Float32Array(totalFrames);
 
-    for (let i = 0; i < nChunks; i++) {
-      const { inputStart, coreStart, coreEnd } = chunks[i];
-      const isFirst = i === 0;
-      const isLast  = i === nChunks - 1;
+      for (let i = 0; i < nChunks; i++) {
+        const { inputStart, coreStart, coreEnd } = chunks[i];
+        const isFirst = i === 0;
+        const isLast  = i === nChunks - 1;
 
-      const blob = await getTemporary(`${CHUNK_IDB_PREFIX}${sessionId}_${i}`);
-      const { L: chL, R: chR } = await deserializeStemChannels(blob as Blob, s);
-      const resL = new Float32Array(chL);
-      const resR = new Float32Array(chR);
+        signal?.throwIfAborted();
+        const blob = await getTemporary(`${CHUNK_IDB_PREFIX}${sessionId}_${i}`);
+        const { L: chL, R: chR } = await deserializeStemChannels(blob as Blob, s);
+        const resL = new Float32Array(chL);
+        const resR = new Float32Array(chR);
 
-      if (!isFirst) {
-        const fStart = coreStart - CF;
-        for (let g = fStart; g < coreStart + CF; g++) {
-          const t = (g - fStart) / (2 * CF);
-          const idx = g - inputStart;
-          outL[g] += resL[idx] * t;
-          outR[g] += resR[idx] * t;
+        if (!isFirst) {
+          const fStart = coreStart - CF;
+          for (let g = fStart; g < coreStart + CF; g++) {
+            const t = (g - fStart) / (2 * CF);
+            const idx = g - inputStart;
+            outL[g] += resL[idx] * t;
+            outR[g] += resR[idx] * t;
+          }
+        }
+
+        const pureStart = isFirst ? coreStart : coreStart + CF;
+        const pureEnd   = isLast  ? coreEnd   : coreEnd   - CF;
+        for (let g = pureStart; g < pureEnd; g++) {
+          outL[g] = resL[g - inputStart];
+          outR[g] = resR[g - inputStart];
+        }
+
+        if (!isLast) {
+          const fStart = coreEnd - CF;
+          for (let g = fStart; g < coreEnd + CF; g++) {
+            const t = 1 - (g - fStart) / (2 * CF);
+            const idx = g - inputStart;
+            outL[g] += resL[idx] * t;
+            outR[g] += resR[idx] * t;
+          }
         }
       }
 
-      const pureStart = isFirst ? coreStart : coreStart + CF;
-      const pureEnd   = isLast  ? coreEnd   : coreEnd   - CF;
-      for (let g = pureStart; g < pureEnd; g++) {
-        outL[g] = resL[g - inputStart];
-        outR[g] = resR[g - inputStart];
-      }
-
-      if (!isLast) {
-        const fStart = coreEnd - CF;
-        for (let g = fStart; g < coreEnd + CF; g++) {
-          const t = 1 - (g - fStart) / (2 * CF);
-          const idx = g - inputStart;
-          outL[g] += resL[idx] * t;
-          outR[g] += resR[idx] * t;
-        }
-      }
+      const outBuf = new OfflineAudioContext(2, totalFrames, DEMUCS_SAMPLE_RATE)
+        .createBuffer(2, totalFrames, DEMUCS_SAMPLE_RATE);
+      outBuf.copyToChannel(outL, 0);
+      outBuf.copyToChannel(outR, 1);
+      stems[STEM_NAMES[s]] = outBuf;
     }
 
-    const outBuf = new OfflineAudioContext(2, totalFrames, DEMUCS_SAMPLE_RATE)
-      .createBuffer(2, totalFrames, DEMUCS_SAMPLE_RATE);
-    outBuf.copyToChannel(outL, 0);
-    outBuf.copyToChannel(outR, 1);
-    stems[STEM_NAMES[s]] = outBuf;
+    return stems;
+  } finally {
+    for (let i = 0; i < nChunks; i++) {
+      await deleteTemporary(`${CHUNK_IDB_PREFIX}${sessionId}_${i}`).catch(() => {});
+    }
   }
-
-  // ── 6. Clean up IDB entries ─────────────────────────────────────────────
-  for (let i = 0; i < nChunks; i++) {
-    deleteTemporary(`${CHUNK_IDB_PREFIX}${sessionId}_${i}`).catch(() => {});
-  }
-
-  return stems;
 }
 
 /**

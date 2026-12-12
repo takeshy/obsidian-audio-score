@@ -38,7 +38,8 @@ export function SettingsPanel({ api, language, onClose }: SettingsPanelProps) {
     setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSave = async () => {
+  const handleSave = async (event: React.FormEvent) => {
+    event.preventDefault();
     await api.storage.set("analysisSettings", settings);
     onClose?.();
   };
@@ -50,13 +51,13 @@ export function SettingsPanel({ api, language, onClose }: SettingsPanelProps) {
   if (!loaded) return null;
 
   return (
-    <div className="audio-score-settings">
+    <form className="audio-score-settings" onSubmit={handleSave}>
       <h3>{i.settingsTitle}</h3>
 
       <div className="audio-score-settings-grid">
         <label>{i.onsetThreshold}</label>
         <input
-          type="number"
+          type="number" required
           value={settings.onsetThreshold}
           min={0}
           max={1}
@@ -66,7 +67,7 @@ export function SettingsPanel({ api, language, onClose }: SettingsPanelProps) {
 
         <label>{i.frameThreshold}</label>
         <input
-          type="number"
+          type="number" required
           value={settings.frameThreshold}
           min={0}
           max={1}
@@ -76,7 +77,7 @@ export function SettingsPanel({ api, language, onClose }: SettingsPanelProps) {
 
         <label>{i.minNoteDuration}</label>
         <input
-          type="number"
+          type="number" required
           value={settings.minNoteDuration}
           min={0.01}
           max={1}
@@ -86,7 +87,7 @@ export function SettingsPanel({ api, language, onClose }: SettingsPanelProps) {
 
         <label>{i.beatsPerMeasure}</label>
         <input
-          type="number"
+          type="number" required
           value={settings.beatsPerMeasure}
           min={1}
           max={12}
@@ -103,9 +104,17 @@ export function SettingsPanel({ api, language, onClose }: SettingsPanelProps) {
           <option value={8}>8</option>
         </select>
 
+        <label htmlFor="as-pitch-range">{i.pitchRange}</label>
+        <select id="as-pitch-range" value={settings.pitchRange}
+          onChange={e => update("pitchRange", e.target.value)}>
+          <option value="all">{i.pitchRangeAll}</option>
+          <option value="cut_bass">{i.pitchRangeCutBass}</option>
+          <option value="melody">{i.pitchRangeMelody}</option>
+        </select>
+
         <label>{i.minAmplitude}</label>
         <input
-          type="number"
+          type="number" required
           value={settings.minAmplitude}
           min={0}
           max={1}
@@ -124,20 +133,20 @@ export function SettingsPanel({ api, language, onClose }: SettingsPanelProps) {
       </div>
 
       <div className="audio-score-settings-actions">
-        <button className="audio-score-btn" onClick={handleReset}>
+        <button type="button" className="audio-score-btn" onClick={handleReset}>
           {i.resetDefaults}
         </button>
         <div className="audio-score-settings-right">
           {onClose && (
-            <button className="audio-score-btn" onClick={onClose}>
+            <button type="button" className="audio-score-btn" onClick={onClose}>
               {i.cancel}
             </button>
           )}
-          <button className="audio-score-btn mod-cta" onClick={handleSave}>
+          <button className="audio-score-btn mod-cta" type="submit">
             {i.save}
           </button>
         </div>
       </div>
-    </div>
+    </form>
   );
 }

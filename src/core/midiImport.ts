@@ -11,10 +11,9 @@ import { fillRests } from "./noteSegmenter";
 import {
   midiToNoteName,
   midiToFrequency,
-  quantizeDuration,
   detectKey,
   chooseClef,
-  quantizeStartTimes,
+  MAX_NOTES,
   splitIntoMeasures,
 } from "./musicTheory";
 
@@ -24,6 +23,7 @@ function readVLQ(data: Uint8Array, offset: number): [number, number] {
   let bytesRead = 0;
   let b: number;
   do {
+    if (bytesRead >= 4 || offset + bytesRead >= data.length) throw new Error("Invalid MIDI length");
     b = data[offset + bytesRead];
     value = (value << 7) | (b & 0x7f);
     bytesRead++;
@@ -109,6 +109,7 @@ function parseTrack(data: Uint8Array, start: number, length: number): ParsedTrac
 
     if (statusByte < 0x80) {
       // Running status: reuse previous status byte
+      if (!runningStatus) throw new Error("Missing MIDI running status");
       statusByte = runningStatus;
     } else {
       offset++;
@@ -119,17 +120,25 @@ function parseTrack(data: Uint8Array, start: number, length: number): ParsedTrac
 
     const eventType = statusByte & 0xf0;
 
+    if (eventType >= 0x80 && eventType < 0xf0) {
+      const width = eventType === 0xc0 || eventType === 0xd0 ? 1 : 2;
+      if (offset + width > end || data[offset] > 127 || (width === 2 && data[offset + 1] > 127)) {
+        throw new Error("Invalid MIDI event");
+      }
+    }
     if (statusByte === 0xff) {
       // Meta event
       const metaType = data[offset++];
       const [metaLen, metaVlqLen] = readVLQ(data, offset);
       offset += metaVlqLen;
 
+      if (offset + metaLen > end) throw new Error("Truncated MIDI meta event");
       if (metaType === 0x51 && metaLen === 3) {
         // Set Tempo
         tempos.push({ tick: absoluteTick, usPerQuarter: read24(data, offset) });
       } else if (metaType === 0x58 && metaLen >= 2) {
         // Time Signature
+        if (!data[offset] || data[offset + 1] > 7) throw new Error("Invalid MIDI time signature");
         timeSigs.push({
           tick: absoluteTick,
           numerator: data[offset],
@@ -205,31 +214,35 @@ function parseTrack(data: Uint8Array, start: number, length: number): ParsedTrac
       eventType === 0xd0    // Channel Pressure
     ) {
       offset += 1;
+    } else {
+      throw new Error("Invalid MIDI status");
     }
+    if (offset > end || notes.length > MAX_NOTES) throw new Error("Invalid MIDI track");
   }
 
   return { notes, tempos, timeSigs, keySigs };
 }
 
-/** Convert tick to seconds using tempo map. */
-function tickToSeconds(
-  tick: number,
-  ticksPerQuarter: number,
-  tempos: TempoEvent[],
-): number {
-  let seconds = 0;
-  let prevTick = 0;
-  let usPerQuarter = 500_000; // default 120 BPM
-
-  for (const t of tempos) {
-    if (t.tick > tick) break;
-    seconds += ((t.tick - prevTick) / ticksPerQuarter) * (usPerQuarter / 1_000_000);
-    prevTick = t.tick;
-    usPerQuarter = t.usPerQuarter;
+/** Prefix sums make conversion logarithmic even with dense tempo automation. */
+function tempoClock(tempos: TempoEvent[], ppq: number) {
+  const points = [{ beat: 0, seconds: 0, rate: 0.5 }];
+  for (const tempo of tempos) {
+    if (tempo.usPerQuarter <= 0) throw new Error("Invalid MIDI tempo");
+    const last = points[points.length - 1];
+    const beat = tempo.tick / ppq;
+    points.push({ beat, seconds: last.seconds + (beat - last.beat) * last.rate,
+      rate: tempo.usPerQuarter / 1_000_000 });
   }
-
-  seconds += ((tick - prevTick) / ticksPerQuarter) * (usPerQuarter / 1_000_000);
-  return seconds;
+  return (beat: number) => {
+    let lo = 0, hi = points.length;
+    while (lo + 1 < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (points[mid].beat <= beat) lo = mid;
+      else hi = mid;
+    }
+    const point = points[lo];
+    return point.seconds + (beat - point.beat) * point.rate;
+  };
 }
 
 /**
@@ -249,6 +262,7 @@ export function parseMidi(data: Uint8Array): ScoreData {
   const numTracks = read16(data, 10);
   const ticksPerQuarter = read16(data, 12);
 
+  if (headerLen < 6 || !numTracks) throw new Error("Invalid MIDI header");
   if (!ticksPerQuarter || ticksPerQuarter & 0x8000) throw new Error("Unsupported MIDI time division");
   if (format > 1) {
     throw new Error(`Unsupported MIDI format ${format} (only 0 and 1 supported)`);
@@ -272,25 +286,27 @@ export function parseMidi(data: Uint8Array): ScoreData {
     if (trackLen > data.length - offset - 8) throw new Error("Truncated MIDI track");
     const track = parseTrack(data, offset + 8, trackLen);
 
-    for (const note of track.notes) allNotes.push(note);
-    allTempos.push(...track.tempos);
-    allTimeSigs.push(...track.timeSigs);
-    allKeySigs.push(...track.keySigs);
-
+    for (const note of track.notes) if (note.endTick > note.startTick) allNotes.push(note);
+    if (allNotes.length > MAX_NOTES) throw new Error("Too many MIDI notes");
+    for (const tempo of track.tempos) allTempos.push(tempo);
+    for (const meter of track.timeSigs) allTimeSigs.push(meter);
+    for (const key of track.keySigs) allKeySigs.push(key);
     offset += 8 + trackLen;
   }
 
-  // Sort tempos by tick
   allTempos.sort((a, b) => a.tick - b.tick);
-
-  // Determine BPM from first tempo event
-  const bpm = allTempos.length > 0
-    ? Math.round(60_000_000 / allTempos[0].usPerQuarter)
-    : 120;
-
-  // Determine time signature from first event
-  const beatsPerMeasure = allTimeSigs.length > 0 ? allTimeSigs[0].numerator : 4;
-  const beatUnit = allTimeSigs.length > 0 ? allTimeSigs[0].denominator : 4;
+  allTimeSigs.sort((a, b) => a.tick - b.tick);
+  const seconds = tempoClock(allTempos, ticksPerQuarter);
+  let bpm = 120, beatsPerMeasure = 4, beatUnit = 4;
+  for (const tempo of allTempos) {
+    if (tempo.tick === 0) bpm = Math.round(60_000_000 / tempo.usPerQuarter);
+  }
+  for (const meter of allTimeSigs) {
+    if (meter.tick === 0) {
+      beatsPerMeasure = meter.numerator;
+      beatUnit = meter.denominator;
+    }
+  }
 
   // Determine key signature
   let key: ScoreData["key"];
@@ -316,67 +332,35 @@ export function parseMidi(data: Uint8Array): ScoreData {
     key = detectKey(allNotes.map((n) => n.midi));
   }
 
-  if (!Number.isFinite(bpm) || !beatsPerMeasure || beatUnit <= 0) throw new Error("Invalid MIDI timing");
-
-  // Convert raw notes to DetectedNote[]
-
-  const detectedNotes: DetectedNote[] = allNotes
+  // Lay out in quarter-note units before converting to real time. A tempo
+  // change may even occur inside a sustained sound or a rest.
+  const notes: DetectedNote[] = allNotes
     .sort((a, b) => a.startTick - b.startTick || a.midi - b.midi)
-    .map((raw) => {
-      const startTime = tickToSeconds(raw.startTick, ticksPerQuarter, allTempos);
-      const endTime = tickToSeconds(raw.endTick, ticksPerQuarter, allTempos);
-      const duration = endTime - startTime;
-      const { type: durationType, dotted } = quantizeDuration(duration, bpm);
-
-      return {
-        midi: raw.midi,
-        channel: raw.channel,
-        name: midiToNoteName(raw.midi, key.accidentals < 0),
-        startTime,
-        duration,
-        durationType,
-        dotted,
-        frequency: midiToFrequency(raw.midi),
-        amplitude: raw.velocity / 127,
-      };
-    });
-
-  if (detectedNotes.length === 0) {
-    return {
-      bpm,
-      beatsPerMeasure,
-      beatUnit,
-      key,
-      clef: "treble",
-      measures: [],
-      totalDuration: 0,
-    };
+    .map(raw => ({
+      midi: raw.midi, channel: raw.channel, name: midiToNoteName(raw.midi, key.accidentals < 0),
+      startTime: raw.startTick / ticksPerQuarter,
+      duration: (raw.endTick - raw.startTick) / ticksPerQuarter,
+      durationType: "quarter", dotted: false,
+      frequency: midiToFrequency(raw.midi), amplitude: raw.velocity / 127,
+    }));
+  const measures = splitIntoMeasures(notes, 60, beatsPerMeasure, 0, beatUnit,
+    allTimeSigs.map(m => ({ ...m, time: m.tick / ticksPerQuarter })));
+  fillRests(measures, 60, beatsPerMeasure, 0, beatUnit);
+  let totalDuration = 0;
+  for (const measure of measures) {
+    measure.startTime = seconds(measure.startTime!);
+    measure.endTime = seconds(measure.endTime!);
+    for (const note of measure.notes) {
+      const end = seconds(note.startTime + note.duration);
+      note.startTime = seconds(note.startTime);
+      note.duration = end - note.startTime;
+      if (note.midi >= 0) totalDuration = Math.max(totalDuration, end);
+    }
   }
-
-  // Determine clef
-  const clef = chooseClef(detectedNotes.map((n) => n.midi));
-
-  // Quantize start times to grid
-  // Tick zero is the bar origin, including any written opening rests.
-  const downbeatOffset = 0;
-  const quantized = quantizeStartTimes(detectedNotes, bpm, downbeatOffset);
-
-  // Split into measures
-  const measures = splitIntoMeasures(quantized, bpm, beatsPerMeasure, downbeatOffset, beatUnit);
-
-  // Fill rests
-  fillRests(measures, bpm, beatsPerMeasure, downbeatOffset, beatUnit);
-
-  const totalDuration = quantized.reduce((end, note) => Math.max(end, note.startTime + note.duration), 0);
-
-  return {
-    bpm,
-    beatsPerMeasure,
-    beatUnit,
-    key,
-    clef,
-    measures,
-    totalDuration,
-    downbeatOffset,
+  const score: ScoreData = {
+    bpm, beatsPerMeasure, beatUnit, key, measures, totalDuration,
+    clef: chooseClef(notes.map(n => n.midi)), downbeatOffset: 0,
   };
+  Object.defineProperty(score, "sourceMidi", { value: data.slice() });
+  return score;
 }

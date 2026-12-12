@@ -1,6 +1,6 @@
 import type { ChordAnnotation, ScoreData } from "../types";
 import { midiToNoteName } from "./musicTheory";
-import { ensureRests } from "./noteSegmenter";
+import { fillRests } from "./noteSegmenter";
 import { groupBeats } from "./scoreParser";
 
 const shapes: [string, number[]][] = [
@@ -26,7 +26,7 @@ function identifyChord(pitches: Iterable<number>, useFlats: boolean): string | u
 /** Assign chord changes to the same note/rest groups used by the staff and PDF. */
 export function withChordNames(score: ScoreData): ScoreData {
   if (score.chordAnnotations?.length) return score;
-  ensureRests(score);
+  if (!score.sourceMidi) fillRests(score.measures, score.bpm, score.beatsPerMeasure, score.downbeatOffset ?? 0, score.beatUnit);
   const annotations: ChordAnnotation[] = [];
   const ends = new Map<number, number>();
   for (const measure of score.measures) {
@@ -46,5 +46,7 @@ export function withChordNames(score: ScoreData): ScoreData {
       previous = name;
     }
   }
-  return annotations.length ? { ...score, chordAnnotations: annotations } : score;
+  // Spreading the score drops its non-enumerable original MIDI bytes.
+  if (annotations.length) score.chordAnnotations = annotations;
+  return score;
 }

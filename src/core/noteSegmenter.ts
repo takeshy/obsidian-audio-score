@@ -14,7 +14,8 @@ import {
 } from "../types";
 import {
   detectBPM,
-  quantizeDuration,
+  MAX_NOTES,
+  midiToNoteName,
   detectKey,
   chooseClef,
   splitIntoMeasures,
@@ -22,16 +23,6 @@ import {
   detectDownbeatOffset,
   quantizeStartTimes,
 } from "./musicTheory";
-
-/**
- * Quantize note durations based on detected BPM.
- */
-function quantizeNotes(notes: DetectedNote[], bpm: number): DetectedNote[] {
-  return notes.map((note) => {
-    const { type, dotted } = quantizeDuration(note.duration, bpm);
-    return { ...note, durationType: type, dotted };
-  });
-}
 
 /** Create a rest DetectedNote. */
 function makeRest(startTime: number, durationSec: number, durationType: DurationType, dotted: boolean): DetectedNote {
@@ -58,34 +49,23 @@ export function fillRests(measures: Measure[], bpm: number, beatsPerMeasure: num
   const beatDur = 60 / bpm;
   const measureDur = measureSeconds(bpm, beatsPerMeasure, beatUnit);
 
+  let count = 0;
   for (const measure of measures) {
-    const measureStart = downbeatOffset + (measure.number - 1) * measureDur;
-    const measureEnd = measureStart + measureDur;
+    const measureStart = measure.startTime ?? downbeatOffset + (measure.number - 1) * measureDur;
+    const measureEnd = measure.endTime ?? measureStart + measureDur;
+    if (measure.notes.some(n => n.midi < 0)) continue;
     const filled: DetectedNote[] = [];
     let cursor = measureStart;
 
     // Sort notes by startTime
     const sorted = [...measure.notes].sort((a, b) => a.startTime - b.startTime);
 
-    // Group simultaneous notes (chords) so we advance cursor past all of them
-    let i = 0;
-    while (i < sorted.length) {
-      const noteStart = sorted[i].startTime;
-
-      // Fill gap before this note/chord
-      if (noteStart > cursor + beatDur * 0.06) {
-        emitRests(filled, cursor, noteStart, beatDur);
+    for (const note of sorted) {
+      if (note.startTime > cursor + beatDur * 0.06) {
+        emitRests(filled, cursor, Math.min(note.startTime, measureEnd), beatDur);
       }
-
-      // Collect all simultaneous notes (chord)
-      let maxEnd = 0;
-      while (i < sorted.length && Math.abs(sorted[i].startTime - noteStart) < beatDur * 0.06) {
-        filled.push(sorted[i]);
-        const noteEnd = sorted[i].startTime + sorted[i].duration;
-        if (noteEnd > maxEnd) maxEnd = noteEnd;
-        i++;
-      }
-      cursor = Math.max(cursor, maxEnd);
+      filled.push(note);
+      cursor = Math.max(cursor, note.startTime + note.duration);
     }
 
     // Fill gap at end of measure
@@ -93,14 +73,10 @@ export function fillRests(measures: Measure[], bpm: number, beatsPerMeasure: num
       emitRests(filled, cursor, measureEnd, beatDur);
     }
 
+    count += filled.length;
+    if (count > MAX_NOTES) throw new Error("Too many rests");
     measure.notes = filled;
   }
-}
-
-/** Older saved scores may omit rests that occupy positions in the rendered staff. */
-export function ensureRests(score: ScoreData): void {
-  const missing = score.measures.filter(m => !m.notes.some(n => n.midi < 0));
-  fillRests(missing, score.bpm, score.beatsPerMeasure, score.downbeatOffset ?? 0, score.beatUnit);
 }
 
 /** Emit rest notes to fill the gap from `from` to `to` (in seconds). */
@@ -110,7 +86,9 @@ function emitRests(out: DetectedNote[], from: number, to: number, beatDur: numbe
   for (const rt of REST_TYPES) {
     const beats = DURATION_BEATS[rt];
     const dur = beats * beatDur;
-    while (cursor + dur <= to + tolerance) {
+    const count = Math.floor((to + tolerance - cursor) / dur);
+    if (!Number.isFinite(count) || count > 256) throw new Error("Invalid rest length");
+    for (let i = 0; i < count; i++) {
       out.push(makeRest(cursor, dur, rt, false));
       cursor += dur;
     }
@@ -163,12 +141,10 @@ export function buildScoreFromNotes(
   const downbeatOffset = detectDownbeatOffset(deduped, bpm);
   filtered = quantizeStartTimes(filtered, bpm, downbeatOffset);
 
-  // Quantize durations
-  filtered = quantizeNotes(filtered, bpm);
-
   // Detect key
   const midiNotes = filtered.map((n) => n.midi);
   const key = detectKey(midiNotes);
+  for (const note of filtered) note.name = midiToNoteName(note.midi, key.accidentals < 0);
 
   // Choose clef
   const clef = chooseClef(midiNotes);
