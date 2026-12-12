@@ -1,7 +1,10 @@
 name: Release
 on:
   push:
-    tags: ["[0-9]*"]
+    branches: [main]
+
+# Serialize the existence check and draft creation across pushes.
+concurrency: audio-score-release
 
 jobs:
   release:
@@ -10,6 +13,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -19,15 +24,35 @@ jobs:
           node --input-type=commonjs <<'NODE'
           const assert = require("node:assert/strict");
           const manifest = require("./manifest.json");
-          assert.equal(process.env.GITHUB_REF_NAME, manifest.version);
+          assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
           assert.equal(require("./package.json").version, manifest.version);
           assert.equal(require("./versions.json")[manifest.version], manifest.minAppVersion);
           NODE
-      - run: npm ci
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
-      - name: Publish plugin files
+      - name: Check for an existing tag or draft
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css --verify-tag --generate-notes
+        run: |
+          version=$(node -p "require('./manifest.json').version")
+          # Draft releases can exist before GitHub creates their tags.
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if git show-ref --verify --quiet "refs/tags/$version" || grep -Fxq "$version" <<< "$releases"; then
+            echo "Skipping existing version $version"
+            exit 0
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Test and build plugin
+        if: steps.release.outputs.version != ''
+        run: |
+          npm ci
+          npm run lint
+          npm test
+          npm run build
+      - name: Create draft release
+        if: steps.release.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          gh release create "$VERSION" main.js manifest.json styles.css \
+            --draft --target "$GITHUB_SHA" --generate-notes

@@ -73,3 +73,9 @@ npm run build
 ```
 
 `main.js` はリポジトリ直下に生成されます。`npm run dev` で変更を監視できます。KiokuFlow 版は [hub-audio-score](https://github.com/takeshy/hub-audio-score) にあります。
+
+### リリースの準備
+
+`package.json`、`package-lock.json`、`manifest.json` のバージョンを更新し、`versions.json` に対応する Obsidian の最低バージョンを追記します。タグは作成せず、変更をコミットして `main` に push します。
+
+GitHub Actions がバージョンの整合性チェック、lint、テスト、ビルドを実行し、`main.js`、`manifest.json`、`styles.css` を添付したリリースの下書きを作成します。同じバージョンのタグまたはリリース（下書き含む）がすでにある場合はスキップします。GitHub 上で下書きを確認し、手動で公開してください。

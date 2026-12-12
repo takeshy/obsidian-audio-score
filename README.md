@@ -72,6 +72,12 @@ npm test
 npm run build
 ```
 
-The build writes `main.js` to the repository root. Use `npm run dev` to watch source changes. For a release, update `package.json`, the lockfile, `manifest.json`, and `versions.json`. Push a tag matching the manifest version exactly (for example `0.1.3`) to publish the three plugin files.
+The build writes `main.js` to the repository root. Use `npm run dev` to watch source changes.
+
+### Prepare a release
+
+Update the version in `package.json`, `package-lock.json` and `manifest.json`. Add the matching minimum Obsidian version to `versions.json`. Commit and push to `main` without creating a tag.
+
+GitHub Actions checks the versions, runs lint and tests, then builds the plugin and creates a draft release with `main.js`, `manifest.json` and `styles.css`. If a tag or release (including a draft) already exists for that version, the workflow skips it. Review the draft on GitHub and publish it manually.
 
 The KiokuFlow edition lives in [hub-audio-score](https://github.com/takeshy/hub-audio-score).
