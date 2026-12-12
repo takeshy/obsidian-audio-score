@@ -3,7 +3,8 @@
  * Displays score canvas.
  */
 
-import * as React from "react";
+import type { TargetedMouseEvent } from "preact";
+import * as React from "preact/compat";
 import { useStore } from "../store";
 import { renderScore, calculateSize, hitTestMeasure, RenderOptions } from "./ScoreRenderer";
 import { exportScorePdf } from "./pdfExport";
@@ -13,7 +14,7 @@ import { playScore } from "../core/player";
 
 interface MainViewProps {
   language?: string;
-  savePdf?: (name: string, content: ArrayBuffer) => Promise<unknown>;
+  savePdf: (name: string, content: ArrayBuffer) => Promise<unknown>;
 }
 
 export function MainView({ language, savePdf }: MainViewProps) {
@@ -161,7 +162,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
 
   // Canvas click → play from clicked measure
   const handleCanvasClick = React.useCallback(
-    (e: React.MouseEvent<HTMLCanvasElement>) => {
+    (e: TargetedMouseEvent<HTMLCanvasElement>) => {
       if (!score) return;
       const canvas = canvasRef.current;
       if (!canvas) return;

@@ -7,12 +7,14 @@
  * frames_per_second=100, classes_num=88, begin_note=21 (MIDI A0)
  */
 
+import { loadWasm } from "./wasmAsset";
 import { workerRequest } from "./workerRequest";
 import { DetectedNote } from "../types";
 import { midiToNoteName, midiToFrequency } from "./musicTheory";
 import { getTemporary, saveTemporary } from "../storage/idb";
 
-const ORT_CDN = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/";
+declare const ORT_WORKER_JS: string;
+declare const ORT_WASM_MODULE_JS: string;
 const MODEL_CACHE_KEY = "piano_transcription_model_v1";
 
 /** Model parameters */
@@ -39,15 +41,7 @@ const WORKER_CODE = `
     var msg = e.data.msg;
 
     if (msg === 'INIT') {
-      // The WASM loader sees Electron's process in a browser worker and
-      // otherwise tries to import the Node worker_threads module.
-      if (self.process && self.process.versions && self.process.versions.electron) {
-        Object.defineProperty(self, 'process', { value: undefined });
-      }
-      // Load onnxruntime-web from CDN
-      var cdnBase = e.data.cdnBase;
-      importScripts(cdnBase + 'ort.min.js');
-      ort.env.wasm.wasmPaths = cdnBase;
+      ort.env.wasm.wasmPaths = { mjs: e.data.moduleUrl, wasm: e.data.wasmUrl };
       ort.env.wasm.numThreads = 1;
       postMessage({ msg: 'INIT_DONE' });
 
@@ -242,9 +236,10 @@ export async function detectPitchPianoTranscription(
   onProgress?.(0);
 
   // --- 1. Resample & fetch model in parallel ---
-  const [mono, modelBuffer] = await Promise.all([
+  const [mono, modelBuffer, wasm] = await Promise.all([
     resampleToMono16k(audioBuffer),
     fetchModelCached(fetchAsset),
+    loadWasm("ort-wasm-simd-threaded.wasm", fetchAsset),
   ]);
   signal?.throwIfAborted();
   onProgress?.(15);
@@ -254,15 +249,22 @@ export async function detectPitchPianoTranscription(
   const hopSamples = Math.round(HOP_SECONDS * SAMPLE_RATE);
   const segmentCount = 1 + Math.max(0, Math.ceil((mono.length - segmentSamples) / hopSamples));
   const numWorkers = Math.max(1, Math.min(numWorkersOpt ?? DEFAULT_PT_WORKERS, segmentCount));
-  const blob = new Blob([WORKER_CODE], { type: "application/javascript" });
+  // Hide Electron's Node globals inside this worker before ORT chooses its backend.
+  const browserOnly = `if (self.process?.versions?.electron) {
+    Object.defineProperty(self, "process", { value: undefined });
+  }\n`;
+  const blob = new Blob([browserOnly, ORT_WORKER_JS, "\n", WORKER_CODE], { type: "application/javascript" });
+  // Use absolute URLs for both assets. A blob module has no relative WASM path.
+  const wasmUrl = URL.createObjectURL(new Blob([wasm], { type: "application/wasm" }));
+  const moduleUrl = URL.createObjectURL(new Blob([ORT_WASM_MODULE_JS], { type: "application/javascript" }));
   const blobUrl = URL.createObjectURL(blob);
   const workers: Worker[] = [];
   try {
     for (let i = 0; i < numWorkers; i++) workers.push(new Worker(blobUrl));
-    // --- 4. Init ORT + load model on all workers in parallel ---
+    // Initialize the bundled runtime before loading the model.
     await Promise.all(
       workers.map((w) =>
-        workerRequest<WorkerMsg>(w, { msg: "INIT", cdnBase: ORT_CDN }, [], "INIT_DONE", signal),
+        workerRequest<WorkerMsg>(w, { msg: "INIT", moduleUrl, wasmUrl }, [], "INIT_DONE", signal),
       ),
     );
     onProgress?.(20);
@@ -297,6 +299,8 @@ export async function detectPitchPianoTranscription(
     return decoder.finish();
   } finally {
     URL.revokeObjectURL(blobUrl);
+    URL.revokeObjectURL(moduleUrl);
+    URL.revokeObjectURL(wasmUrl);
     workers.forEach((w) => w.terminate());
   }
 }

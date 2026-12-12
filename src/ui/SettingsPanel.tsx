@@ -2,7 +2,7 @@
  * Settings panel for analysis parameters.
  */
 
-import * as React from "react";
+import * as React from "preact/compat";
 import { AnalysisSettings, DEFAULT_SETTINGS } from "../types";
 import { t } from "../i18n";
 
@@ -41,7 +41,7 @@ export function SettingsPanel({ api, language, embedded }: SettingsPanelProps) {
     setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSave = (event: React.SyntheticEvent) => {
+  const handleSave = (event: Event) => {
     event.preventDefault();
     if (saving) return;
     setSaving(true);
@@ -70,7 +70,7 @@ export function SettingsPanel({ api, language, embedded }: SettingsPanelProps) {
           min={0}
           max={1}
           step={0.05}
-          onChange={(e) => update("onsetThreshold", Number(e.target.value))}
+          onChange={(e) => update("onsetThreshold", Number(e.currentTarget.value))}
         />
 
         <label>{i.frameThreshold}</label>
@@ -80,7 +80,7 @@ export function SettingsPanel({ api, language, embedded }: SettingsPanelProps) {
           min={0}
           max={1}
           step={0.05}
-          onChange={(e) => update("frameThreshold", Number(e.target.value))}
+          onChange={(e) => update("frameThreshold", Number(e.currentTarget.value))}
         />
 
         <label>{i.minNoteDuration}</label>
@@ -90,7 +90,7 @@ export function SettingsPanel({ api, language, embedded }: SettingsPanelProps) {
           min={0.01}
           max={1}
           step={0.01}
-          onChange={(e) => update("minNoteDuration", Number(e.target.value))}
+          onChange={(e) => update("minNoteDuration", Number(e.currentTarget.value))}
         />
 
         <label>{i.beatsPerMeasure}</label>
@@ -99,13 +99,13 @@ export function SettingsPanel({ api, language, embedded }: SettingsPanelProps) {
           value={settings.beatsPerMeasure}
           min={1}
           max={12}
-          onChange={(e) => update("beatsPerMeasure", Number(e.target.value))}
+          onChange={(e) => update("beatsPerMeasure", Number(e.currentTarget.value))}
         />
 
         <label>{i.beatUnit}</label>
         <select
           value={settings.beatUnit}
-          onChange={(e) => update("beatUnit", Number(e.target.value))}
+          onChange={(e) => update("beatUnit", Number(e.currentTarget.value))}
         >
           <option value={2}>2</option>
           <option value={4}>4</option>
@@ -114,7 +114,7 @@ export function SettingsPanel({ api, language, embedded }: SettingsPanelProps) {
 
         <label htmlFor="as-pitch-range">{i.pitchRange}</label>
         <select id="as-pitch-range" value={settings.pitchRange}
-          onChange={e => update("pitchRange", e.target.value)}>
+          onChange={e => update("pitchRange", e.currentTarget.value)}>
           <option value="all">{i.pitchRangeAll}</option>
           <option value="cut_bass">{i.pitchRangeCutBass}</option>
           <option value="melody">{i.pitchRangeMelody}</option>
@@ -127,13 +127,13 @@ export function SettingsPanel({ api, language, embedded }: SettingsPanelProps) {
           min={0}
           max={1}
           step={0.01}
-          onChange={(e) => update("minAmplitude", Number(e.target.value))}
+          onChange={(e) => update("minAmplitude", Number(e.currentTarget.value))}
         />
 
         <label>{i.detectorType}</label>
         <select
           value={settings.detectorType}
-          onChange={(e) => update("detectorType", e.target.value)}
+          onChange={(e) => update("detectorType", e.currentTarget.value)}
         >
           <option value="basic_pitch">{i.detectorBasicPitch}</option>
           <option value="piano_transcription">{i.detectorPianoTranscription}</option>

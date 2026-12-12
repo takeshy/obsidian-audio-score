@@ -1,4 +1,4 @@
-import * as React from "react";
+import * as React from "preact/compat";
 import type { ScoreData, ChordAnnotation } from "./types";
 import type { PlaybackHandle } from "./core/player";
 

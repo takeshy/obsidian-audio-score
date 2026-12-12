@@ -1,7 +1,7 @@
 [
   {
-    "name": "demucs_onnx_simd.js",
-    "url": "https://storage.googleapis.com/takeshy-work-public-files/1772580414285-demucs_onnx_simd.js"
+    "name": "ort-wasm-simd-threaded.wasm",
+    "url": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort-wasm-simd-threaded.wasm"
   },
   {
     "name": "demucs_onnx_simd.wasm",

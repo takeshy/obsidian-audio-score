@@ -3,7 +3,8 @@
  * Handles audio file loading, analysis pipeline, and score display.
  */
 
-import * as React from "react";
+import type { TargetedDragEvent, TargetedEvent } from "preact";
+import * as React from "preact/compat";
 import { parseAudioScore } from "../core/scoreParser";
 import { ScoreData, AnalysisSettings, AnalysisProgress, DEFAULT_SETTINGS, StemName } from "../types";
 import { separateAll, STEM_NAMES, DEFAULT_NUM_WORKERS } from "../core/demucsService";
@@ -406,25 +407,25 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
   );
 
   const handleFileChange = React.useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
+    (e: TargetedEvent<HTMLInputElement>) => {
+      const file = e.currentTarget.files?.[0];
       if (file) void loadFile(file);
-      e.target.value = "";
+      e.currentTarget.value = "";
     },
     [loadFile]
   );
 
   const handleDrop = React.useCallback(
-    (e: React.DragEvent) => {
+    (e: TargetedDragEvent<HTMLDivElement>) => {
       e.preventDefault();
       e.stopPropagation();
-      const file = e.dataTransfer.files[0];
+      const file = e.dataTransfer?.files[0];
       if (file) void loadFile(file);
     },
     [loadFile]
   );
 
-  const handleDragOver = React.useCallback((e: React.DragEvent) => {
+  const handleDragOver = React.useCallback((e: TargetedDragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
   }, []);
@@ -581,7 +582,7 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
                 value={bpmInput}
                 min={0}
                 max={300}
-                onChange={(e) => setBpmInput(e.target.value)}
+                onChange={(e) => setBpmInput(e.currentTarget.value)}
                 disabled={phase === "analyzing" || demucsRunning}
               />
             </div>
@@ -594,7 +595,7 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
                   <select
                     className="audio-score-workers-select"
                     value={demucsWorkers}
-                    onChange={(e) => setDemucsWorkers(Number(e.target.value))}
+                    onChange={(e) => setDemucsWorkers(Number(e.currentTarget.value))}
                     disabled={demucsRunning}
                   >
                     {[1, 2].map((n) => (
@@ -669,7 +670,10 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
               <select
                 className="audio-score-model-select"
                 value={settings.detectorType}
-                onChange={(e) => setSettings((prev) => ({ ...prev, detectorType: e.target.value as AnalysisSettings["detectorType"] }))}
+                onChange={(e) => {
+                  const detectorType = e.currentTarget.value as AnalysisSettings["detectorType"];
+                  setSettings(prev => ({ ...prev, detectorType }));
+                }}
                 disabled={phase === "analyzing" || demucsRunning}
               >
                 <option value="basic_pitch">{i.detectorBasicPitch}</option>

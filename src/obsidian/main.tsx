@@ -1,5 +1,5 @@
-import * as React from "react";
-import { createRoot, Root } from "react-dom/client";
+import * as React from "preact/compat";
+import { createRoot } from "preact/compat/client";
 import {
   App, FileView, getLanguage, normalizePath, Notice, Platform, Plugin, PluginSettingTab,
   requestUrl, type SettingDefinitionItem, TFile, WorkspaceLeaf,
@@ -136,7 +136,7 @@ function ScoreWorkspace({ api, file }: { api: ScoreAPI; file: TFile | null }) {
 }
 
 class ScoreView extends FileView {
-  private root?: Root;
+  private root?: ReturnType<typeof createRoot>;
   constructor(leaf: WorkspaceLeaf, private plugin: AudioScorePlugin) {
     super(leaf);
     this.allowNoFile = true;
@@ -174,7 +174,7 @@ class ScoreView extends FileView {
 }
 
 class ScoreSettings extends PluginSettingTab {
-  private root?: Root;
+  private root?: ReturnType<typeof createRoot>;
   constructor(app: App, private audioScore: AudioScorePlugin) {
     super(app, audioScore);
   }
