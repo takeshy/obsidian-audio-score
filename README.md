@@ -63,6 +63,10 @@ In **Settings → Audio Score**, lower Onset Threshold slightly for missing note
 
 No account or payment is required. Basic Pitch, score viewing and all exports work offline. The file picker and drag and drop can read files you select outside your vault. Audio stays on your device.
 
+The first time you play a score or select a measure, Audio Score downloads about 2 MB of piano samples from `tonejs.github.io` and stores them in IndexedDB on that device. Other scores can then play offline. Clearing the cache triggers a new download. If the piano is unavailable, playback uses a synthesized tone. On iPhone and iPad, turn off Silent Mode if the highlight moves without sound.
+
+The recordings are [Salamander Grand Piano by Alexander Holm](https://github.com/Tonejs/audio/blob/master/salamander/README) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). Playback adjusts pitch, level and release. Your score and recordings stay on your device.
+
 All JavaScript is bundled with the plugin. The optional piano model (about 134 MB), Demucs model (about 63 MB) and Demucs WebAssembly runtime download from Google Cloud Storage. Piano Transcription downloads the ONNX Runtime WebAssembly binary from jsDelivr. The plugin caches these files in IndexedDB and checks the SHA-256 digest of both WebAssembly binaries before use. Long recordings and parallel workers require more memory.
 
 The plugin source is MIT licensed. The interface uses [Preact](https://preactjs.com/) and PDF export uses [pdf-lib](https://pdf-lib.js.org/), both MIT licensed. [Basic Pitch](https://github.com/spotify/basic-pitch) is by Spotify (Apache 2.0). The piano model is based on [ByteDance Piano Transcription](https://github.com/bytedance/piano_transcription) (code MIT, model CC BY 4.0). Source separation uses [Demucs](https://github.com/adefossez/demucs) by Meta (MIT code). The htdemucs_6s weights are intended for research. Inference uses [TensorFlow.js](https://github.com/tensorflow/tfjs) (Apache 2.0) and [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT).

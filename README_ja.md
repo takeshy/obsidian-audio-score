@@ -63,6 +63,10 @@ MIDI のテンポ・拍子の変化を反映し、小節をまたぐ音符をタ
 
 アカウント登録や支払いは不要です。Basic Pitch、譜面表示、MIDI・テキスト・PDF 出力はオフラインで利用できます。ファイル選択やドラッグ＆ドロップでは、利用者が指定した Vault 外のファイルも読み込みます。音声は端末内で処理します。
 
+初めて楽譜を再生するとき（小節を選んだ場合も含む）に、`tonejs.github.io` からピアノ音源約2 MBをダウンロードして端末の IndexedDB に保存します。以降は別の曲もオフラインで再生できます。キャッシュを削除すると再ダウンロードします。音源を利用できない場合は合成音で再生します。iPhone・iPad で小節の色だけが進んで音が出ない場合は、消音モードを解除してください。
+
+音源は Alexander Holm 氏の [Salamander Grand Piano](https://github.com/Tonejs/audio/blob/master/salamander/README)（[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)）です。再生時に音高・音量・余韻を調整します。楽譜や録音を外部に送信することはありません。
+
 JavaScript はすべてプラグインに同梱しています。オプションのピアノモデル（約134 MB）、Demucs モデル（約63 MB）と Demucs 用の WebAssembly は Google Cloud Storage から、ピアノ採譜用の WebAssembly は jsDelivr からダウンロードします。これらのファイルは IndexedDB にキャッシュし、WebAssembly は使用前に毎回 SHA-256 で照合します。長い録音や並列処理では多くのメモリを使用します。
 
 プラグイン本体のライセンスは MIT です。モデルとライブラリの作者・ライセンスは [英語版 README](README.md#network-use-and-attribution) を参照してください。

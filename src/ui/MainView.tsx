@@ -10,7 +10,7 @@ import { renderScore, calculateSize, hitTestMeasure, RenderOptions } from "./Sco
 import { exportScorePdf } from "./pdfExport";
 import { t } from "../i18n";
 import { measureSeconds } from "../core/musicTheory";
-import { playScore } from "../core/player";
+import { playScore, type PlaybackSound } from "../core/player";
 
 interface MainViewProps {
   language?: string;
@@ -28,6 +28,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
   } = useStore();
 
   const [saveMsg, setSaveMsg] = React.useState("");
+  const [sound, setSound] = React.useState<PlaybackSound | "loading">("loading");
   const [pdfExporting, setPdfExporting] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
   const canvasAreaRef = React.useRef<HTMLDivElement>(null);
@@ -44,7 +45,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
 
   // Highlight current measure during playback
   React.useEffect(() => {
-    if (!playbackHandle || !score) {
+    if (!playbackHandle || !score || sound === "loading") {
       if (highlightMeasure !== 0) setHighlightMeasure(0);
       return;
     }
@@ -57,6 +58,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
     function tick() {
       if (!playbackHandle) return;
       const absTime = playbackHandle.getElapsed();
+      if (absTime === null) return;
       let m = Math.max(1, prevMeasure);
       while (m < starts.length && starts[m] <= absTime + 1e-8) m++;
       if (m !== prevMeasure) {
@@ -67,7 +69,7 @@ export function MainView({ language, savePdf }: MainViewProps) {
     }
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [playbackHandle, score]);
+  }, [playbackHandle, score, sound]);
 
   // Track canvas area width (excluding padding) via ResizeObserver
   React.useEffect(() => {
@@ -138,7 +140,8 @@ export function MainView({ language, savePdf }: MainViewProps) {
 
   const startPlayback = React.useCallback((startMeasure?: number) => {
     playbackHandle?.stop();
-    const handle = playScore(score!, startMeasure);
+    setSound("loading");
+    const handle = playScore(score!, startMeasure, setSound);
     ownedPlaybackRef.current = handle;
     setState({ playbackHandle: handle });
     void handle.finished.then(() => {
@@ -206,6 +209,11 @@ export function MainView({ language, savePdf }: MainViewProps) {
         <>
           {/* Toolbar */}
           <div className="audio-score-main-tabs">
+            {playbackHandle && sound !== "piano" && (
+              <span role="status" className="audio-score-playback-status">
+                {sound === "loading" ? i.loadingPiano : sound === "unsaved" ? i.pianoUnsaved : i.pianoFallback}
+              </span>
+            )}
             <div className="audio-score-main-tab-spacer" />
             <button className="audio-score-btn" onClick={handlePlayStop}>
               {playbackHandle ? i.stop : i.play}
