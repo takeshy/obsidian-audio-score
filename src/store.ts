@@ -6,11 +6,12 @@ export interface StoreState {
   score: ScoreData | null;
   chordAnnotations: ChordAnnotation[];
   exportBase: string;
+  status: string;
   playbackHandle: PlaybackHandle | null;
 }
 
 export function createScoreStore() {
-  let state: StoreState = { score: null, chordAnnotations: [], exportBase: "", playbackHandle: null };
+  let state: StoreState = { score: null, chordAnnotations: [], exportBase: "", status: "", playbackHandle: null };
   const listeners = new Set<() => void>();
   return {
     getState: () => state,

@@ -39,6 +39,7 @@ interface ScorePanelProps {
   language?: string;
   fileId?: string;
   fileName?: string;
+  device?: File;
 }
 
 type Phase = "idle" | "loading" | "loaded" | "analyzing" | "done" | "error";
@@ -67,7 +68,7 @@ function audioBufferToWav(buf: AudioBuffer): Blob {
   return new Blob([ab], { type: "audio/wav" });
 }
 
-export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: activeFileId, fileName: activeFileName }: ScorePanelProps) {
+export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: activeFileId, fileName: activeFileName, device }: ScorePanelProps) {
   const i = t(language ?? api.language);
 
   const [phase, setPhase] = React.useState<Phase>("idle");
@@ -189,11 +190,6 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
     };
   }, [demucsStem]);
 
-  // Publish the score and its export name together to this tab.
-  React.useEffect(() => {
-    setState({ score, chordAnnotations: score?.chordAnnotations ?? [], exportBase });
-  }, [score, exportBase, setState]);
-
   const progressLabel = (p: AnalysisProgress): string => {
     const labels: Record<AnalysisProgress["stage"], string> = {
       decoding: i.stageDecoding,
@@ -207,6 +203,14 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
     };
     return labels[p.stage] ?? "";
   };
+
+  const status = error || (phase === "analyzing" && progress ? progressLabel(progress)
+    : demucsRunning ? i.stageSeparating : phase === "loading" ? i.loading
+    : hasDecodedAudio || isCurrentFileAudio ? i.analyzeHint : "");
+
+  React.useEffect(() => {
+    setState({ score, chordAnnotations: score?.chordAnnotations ?? [], exportBase, status });
+  }, [score, exportBase, status, setState]);
 
   /**
    * Ensure audio is decoded. For vault files, fetch and decode on demand.
@@ -353,7 +357,6 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
    */
   const loadFile = React.useCallback(
     async (file: File) => {
-      if (phase === "analyzing" || demucsRunning) return;
       const signal = beginJob();
       setPhase("loading");
       setExportError("");
@@ -403,8 +406,12 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
         setPhase("error");
       }
     },
-    [audioAnalysisEnabled, beginJob, i, phase, demucsRunning]
+    [audioAnalysisEnabled, beginJob, i]
   );
+
+  React.useEffect(() => {
+    if (device) void loadFile(device);
+  }, [device, loadFile]);
 
   const handleFileChange = React.useCallback(
     (e: TargetedEvent<HTMLInputElement>) => {
@@ -516,62 +523,40 @@ export function ScorePanel({ audioAnalysisEnabled, api, language, fileId: active
   const hasAudioSource = phase === "loaded" || phase === "analyzing" || hasDecodedAudio || isCurrentFileAudio || demucsDone;
 
 
-  const showFilePicker = audioAnalysisEnabled ? !hasAudioSource && !activeFileId : !activeFileId || isCurrentFileAudio;
+  const showFilePicker = !audioAnalysisEnabled && (!activeFileId || isCurrentFileAudio);
 
   return (
     <div
       className="audio-score-container"
-      onDrop={activeFileId ? undefined : handleDrop}
-      onDragOver={activeFileId ? undefined : handleDragOver}
+      onDrop={showFilePicker ? handleDrop : undefined}
+      onDragOver={showFilePicker ? handleDragOver : undefined}
     >
       <div className="audio-score-panel">
-        {/* Header */}
-        <div className="audio-score-header">
+        {!audioAnalysisEnabled && <div className="audio-score-header">
           <h2>{i.pluginName}</h2>
           <button type="button" className="audio-score-btn audio-score-btn-sm"
             onClick={() => api.openGuide()} aria-haspopup="dialog">
             {i.guide}
           </button>
-        </div>
-
-        {/* Hidden file input (always present) */}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept={audioAnalysisEnabled ? "audio/*,.mid,.midi,.audioscore" : ".mid,.midi,.audioscore"}
-          onChange={handleFileChange}
-          hidden
-        />
+        </div>}
 
         {/* File picker — shown when no audio source is available */}
         {showFilePicker && (
           <div className="audio-score-input-section">
+            <input ref={fileInputRef} type="file" accept=".mid,.midi,.audioscore" onChange={handleFileChange} hidden />
             <button
               className="audio-score-btn mod-cta audio-score-load-btn"
               onClick={() => fileInputRef.current?.click()}
-              disabled={demucsRunning}
             >
-              {audioAnalysisEnabled ? i.loadFile : i.openScore}
+              {i.openScore}
             </button>
-            <p className="audio-score-hint">{audioAnalysisEnabled ? i.orDragDrop : i.mobileHint}</p>
+            <p className="audio-score-hint">{i.mobileHint}</p>
           </div>
         )}
 
         {/* Audio source card — unified UI for vault file or loaded file */}
         {audioAnalysisEnabled && hasAudioSource && (
           <div className="audio-score-source-card">
-            {/* File name */}
-            <div className="audio-score-source-header">
-              <span className="audio-score-source-name">{isCurrentFileAudio ? activeFileName : fileName}</span>
-              {!activeFileId && <button
-                className="audio-score-btn audio-score-btn-sm"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={phase === "analyzing" || demucsRunning}
-              >
-                {i.loadFile}
-              </button>}
-            </div>
-
             {/* BPM override */}
             <div className="audio-score-bpm-row">
               <label className="audio-score-bpm-label">{i.bpmOverride}</label>

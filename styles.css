@@ -567,22 +567,6 @@
   gap: 10px;
 }
 
-.audio-score-source-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.audio-score-source-name {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--as-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .audio-score-btn-sm {
   font-size: 11px;
   padding: 3px 8px;
@@ -867,6 +851,87 @@
 
 .audio-score-workspace .audio-score-main-canvas-area {
   overflow-x: auto;
+}
+
+/* Desktop score tabs and right sidebar */
+.audio-score-sheet .audio-score-main {
+  height: 100%;
+}
+
+.audio-score-sheet .audio-score-main-empty {
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  overflow-wrap: anywhere;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.audio-score-sidebar .audio-score-container {
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+.audio-score-sidebar .audio-score-picker {
+  padding: 12px 12px 0;
+}
+
+.audio-score-sidebar .audio-score-header {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.audio-score-sidebar .audio-score-panel {
+  padding: 12px;
+}
+
+.audio-score-sidebar .audio-score-input-section {
+  padding: 10px;
+  margin-bottom: 12px;
+}
+
+.audio-score-sidebar .audio-score-hint {
+  margin: 2px 0;
+  color: var(--text-muted);
+}
+
+.audio-score-sidebar .audio-score-target {
+  width: 100%;
+  color: var(--text-accent);
+  font-weight: var(--font-medium);
+}
+
+.audio-score-sidebar button {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--input-height);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.audio-score-sidebar .audio-score-info,
+.audio-score-sidebar .audio-score-source-card {
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+}
+
+.audio-score-sidebar .audio-score-info-grid {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.audio-score-sidebar .audio-score-actions,
+.audio-score-sidebar .audio-score-demucs-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.audio-score-sidebar .audio-score-stem-grid {
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+}
+
+.audio-score-sidebar .audio-score-model-select {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Offline user guide */

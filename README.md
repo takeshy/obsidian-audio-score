@@ -4,7 +4,7 @@ Turn audio in your vault into playable sheet music. Basic Pitch runs on your dev
 
 [日本語](README_ja.md)
 
-![Sheet music, playback and vault exports in Obsidian](docs/images/obsidian-score.png)
+![Sheet music in the main tab and the score panel in the right sidebar](docs/images/obsidian-score.png)
 
 ## Installation
 
@@ -16,15 +16,19 @@ Select **User guide** in the score panel or run **Audio Score: Open user guide**
 
 ### 1. Open a file
 
-- **Audio in your vault** — On desktop, right-click the file and choose **Open in Audio Score**.
-- **Audio on your device** — From a note, select the music icon or run **Audio Score: Open score panel**. Choose **Load Audio File** or drag a file into the empty panel.
+On desktop, select the music icon in the left ribbon or run **Audio Score: Open score panel** to open the right sidebar.
+
+- **Open from vault** lets you search for audio, scores and MIDI. You can also right-click an audio file and choose **Open in Audio Score**.
+- **Open from device** lets you choose a local file. You can also drop a file inside the dashed border.
 - **Saved scores and MIDI** — Open an `.audioscore`, `.mid` or `.midi` file in the vault and skip to step 3.
 
-![Load Audio File button and drop area](docs/images/guide/en-open.png)
+The panel follows the selected score tab. Opening a note leaves the last score selected. Click the filename in the sidebar to return to that tab.
+
+![Vault and device buttons and drop area in the right sidebar](docs/images/guide/en-open.png)
 
 ### 2. Transcribe audio on desktop
 
-Leave **BPM Override** blank, select **Basic Pitch** and choose **Analyze**. If the tempo sounds wrong, enter the BPM and analyze again. Select **Cancel** or close the tab to stop processing.
+Leave **BPM Override** blank, select **Basic Pitch** and choose **Analyze**. If the tempo sounds wrong, enter the BPM and analyze again. Analysis continues when you switch tabs or close the sidebar. Select **Cancel** or close the score tab to stop processing.
 
 ![Tempo, source separation, model and Analyze controls for Morning.wav](docs/images/guide/en-analyze.png)
 
@@ -32,7 +36,7 @@ For piano recordings, try **Piano Transcription**. For a mixed recording, run **
 
 ### 3. Play and export
 
-Choose **Play** to start at the beginning or select a measure on the staff to start there. The current measure is highlighted.
+Choose **Play** to start at the beginning or select a measure on the staff to start there. The current measure is highlighted. On desktop, choose **PDF** in the main tab or **Save MIDI to vault** and **Text** in the right sidebar.
 
 ![Highlighted measure during playback and MIDI, text and PDF controls](docs/images/guide/en-playing.png)
 

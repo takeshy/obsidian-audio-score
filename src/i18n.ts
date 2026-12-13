@@ -5,7 +5,8 @@ export interface Translations {
   // Score panel
   openScore: string;
   mobileHint: string;
-  loadFile: string;
+  loading: string;
+  analyzeHint: string;
   orDragDrop: string;
   analyze: string;
   analyzing: string;
@@ -85,7 +86,8 @@ const en: Translations = {
   settingsTitle: "Audio Score Settings",
   openScore: "Open score or MIDI",
   mobileHint: "Open an .audioscore or MIDI file. To transcribe audio, use Audio Score on desktop.",
-  loadFile: "Load Audio File",
+  loading: "Loading…",
+  analyzeHint: "Choose Analyze in the right sidebar to create a score.",
   orDragDrop: "or drag & drop an audio file",
   analyze: "Analyze",
   analyzing: "Analyzing...",
@@ -157,7 +159,8 @@ const ja: Translations = {
   settingsTitle: "Audio Score 設定",
   openScore: "楽譜・MIDIを開く",
   mobileHint: "楽譜（.audioscore）またはMIDIを選んでください。音声からの採譜はデスクトップ版で行えます。",
-  loadFile: "音声ファイルを読み込む",
+  loading: "読み込み中…",
+  analyzeHint: "右サイドバーで「解析」を押すと楽譜が表示されます。",
   orDragDrop: "または音声ファイルをドラッグ＆ドロップ",
   analyze: "解析",
   analyzing: "解析中...",
