@@ -4,7 +4,7 @@ Vault 内の音声から五線譜を作成し、小節をクリックして再�
 
 [English](README.md)
 
-![メインタブの五線譜と右サイドバーの楽譜パネル](docs/images/obsidian-score.png)
+![コード名と再生中の小節を表示した大譜表と右サイドバーの楽譜パネル](docs/images/obsidian-score-ja.png)
 
 ## インストール
 

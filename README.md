@@ -4,7 +4,7 @@ Turn audio in your vault into playable sheet music. Basic Pitch runs on your dev
 
 [日本語](README_ja.md)
 
-![Sheet music in the main tab and the score panel in the right sidebar](docs/images/obsidian-score.png)
+![A grand staff with chord names and the current measure highlighted, alongside the score panel in the right sidebar](docs/images/obsidian-score.png)
 
 ## Installation
 
