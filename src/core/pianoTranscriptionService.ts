@@ -3,7 +3,7 @@
  *
  * Architecture: Regress_onset_offset_frame_velocity_CRNN
  * Input: raw waveform 16kHz mono → internal Conv1d STFT + mel filterbank
- * Output: 4 tensors (T, 88) — onset, offset, frame, velocity
+ * Output: onset, offset, frame, velocity (T, 88) and optional pedal signals (T, 1)
  * frames_per_second=100, classes_num=88, begin_note=21 (MIDI A0)
  */
 
@@ -29,6 +29,9 @@ const BEGIN_NOTE = 21; // MIDI A0
 const ONSET_THRESHOLD = 0.3;
 const OFFSET_THRESHOLD = 0.3;
 const FRAME_THRESHOLD = 0.1;
+// At 100 Hz, tolerate brief confidence dips, especially during pedal changes.
+const RELEASE_FRAMES = 3;
+const PEDAL_RELEASE_FRAMES = 8;
 
 /** Default number of parallel ORT workers. */
 export const DEFAULT_PT_WORKERS = workerLimit(4);
@@ -94,8 +97,7 @@ const WORKER_CODE = `
       var results = await session.run(feeds);
       var outputNames = session.outputNames;
 
-      // Extract output data (onset, offset, frame, velocity — first 4 outputs)
-      // The model may produce extra pedal-related outputs which we ignore.
+      // The seven-output model appends pedal onset, offset and frame, in that order.
       var onset = results[outputNames[0]].data;
       var offset = results[outputNames[1]].data;
       var frame = results[outputNames[2]].data;
@@ -106,6 +108,10 @@ const WORKER_CODE = `
       var frameBuf = new Float32Array(frame).buffer;
       var velocityBuf = new Float32Array(velocity).buffer;
       var dims = results[outputNames[0]].dims;
+      var pedal = outputNames.length === 7 && results[outputNames[6]].data;
+      var pedalBuf = pedal && pedal.length === dims[1] ? new Float32Array(pedal).buffer : undefined;
+      var transfers = [onsetBuf, offsetBuf, frameBuf, velocityBuf];
+      if (pedalBuf) transfers.push(pedalBuf);
 
       postMessage(
         {
@@ -114,10 +120,11 @@ const WORKER_CODE = `
           offset: offsetBuf,
           frame: frameBuf,
           velocity: velocityBuf,
+          pedal: pedalBuf,
           numFrames: dims[1],
           numClasses: dims[2],
         },
-        [onsetBuf, offsetBuf, frameBuf, velocityBuf],
+        transfers,
       );
     }
   }
@@ -139,6 +146,7 @@ type WorkerMsg =
       offset: ArrayBuffer;
       frame: ArrayBuffer;
       velocity: ArrayBuffer;
+      pedal?: ArrayBuffer;
       numFrames: number;
       numClasses: number;
     }
@@ -181,15 +189,19 @@ type Inference = Extract<WorkerMsg, { msg: "INFER_DONE" }>;
 export function pianoDecoder(duration: number, onsetThreshold = ONSET_THRESHOLD, frameThreshold = FRAME_THRESHOLD) {
   // Latch each attack once. A fresh rise during sustain is another key strike.
   const latched = new Set<number>();
-  const active = new Map<number, { startTime: number; amplitude: number }>();
+  const active = new Map<number, { startTime: number; amplitude: number; weakSince?: number }>();
   const notes: DetectedNote[] = [];
   function close(midi: number, end: number) {
     const note = active.get(midi);
     if (!note) return;
     active.delete(midi);
+    // Backdate a confirmed release to the first weak frame. This also handles
+    // pending releases immediately before a repeated attack or end of audio.
+    if (note.weakSince != null) end = note.weakSince / FRAMES_PER_SECOND;
     if (end <= note.startTime) return;
     notes.push({
-      ...note, midi, duration: end - note.startTime, name: midiToNoteName(midi),
+      startTime: note.startTime, amplitude: note.amplitude, midi,
+      duration: end - note.startTime, name: midiToNoteName(midi),
       durationType: "quarter", dotted: false, frequency: midiToFrequency(midi),
     });
   }
@@ -200,12 +212,15 @@ export function pianoDecoder(duration: number, onsetThreshold = ONSET_THRESHOLD,
       const offset = new Float32Array(result.offset);
       const frame = new Float32Array(result.frame);
       const velocity = new Float32Array(result.velocity);
+      const pedal = result.pedal && new Float32Array(result.pedal);
       const margin = (SEGMENT_SECONDS - HOP_SECONDS) / 2;
       const from = index === 0 ? 0 : margin * FRAMES_PER_SECOND;
       const to = last ? result.numFrames : (HOP_SECONDS + margin) * FRAMES_PER_SECOND;
       for (let t = from; t < Math.min(to, result.numFrames); t++) {
-        const time = index * HOP_SECONDS + t / FRAMES_PER_SECOND;
+        const tick = index * HOP_SECONDS * FRAMES_PER_SECOND + t;
+        const time = tick / FRAMES_PER_SECOND;
         if (time >= duration) break;
+        const sustained = (pedal?.[t] ?? 0) >= 0.5;
         for (let pitch = 0; pitch < result.numClasses; pitch++) {
           const pos = t * result.numClasses + pitch;
           const midi = BEGIN_NOTE + pitch;
@@ -215,8 +230,20 @@ export function pianoDecoder(duration: number, onsetThreshold = ONSET_THRESHOLD,
             latched.add(midi);
             close(midi, time);
             active.set(midi, { startTime: time, amplitude: Math.min(1, velocity[pos]) });
-          } else if (!latched.has(midi) && (frame[pos] < frameThreshold || offset[pos] >= OFFSET_THRESHOLD)) {
+            continue;
+          }
+          const note = active.get(midi);
+          if (!note || latched.has(midi)) continue;
+          // An offset peak can coincide with a loud, still-sounding note.
+          // Only use it to shorten a fading note when the pedal is up.
+          if (!sustained && offset[pos] >= OFFSET_THRESHOLD && frame[pos] < 0.5) {
             close(midi, time);
+          } else if (frame[pos] < frameThreshold) {
+            note.weakSince ??= tick;
+            const required = sustained ? PEDAL_RELEASE_FRAMES : RELEASE_FRAMES;
+            if (tick - note.weakSince + 1 >= required) close(midi, time);
+          } else {
+            note.weakSince = undefined;
           }
         }
       }

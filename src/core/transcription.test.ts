@@ -33,6 +33,42 @@ it("separates fresh strikes under sustain without splitting a broad peak", () =>
   expect(decode(0.6)).toMatchObject([{ startTime: 0.1, duration: 0.8 }]);
 });
 
+it("keeps sounding notes through offset peaks and terminates actual releases", () => {
+  const field = (fn: (t: number) => number) => Float32Array.from({ length: 100 }, (_, t) => fn(t)).buffer;
+  const decode = (pedal?: ArrayBuffer) => {
+    const decoder = pianoDecoder(1);
+    decoder.append({
+      msg: "INFER_DONE", numClasses: 1, numFrames: 100,
+      onset: field(t => t === 0 || t === 50 ? 0.8 : 0),
+      // The Scriabin recording has a 0.38 offset while the frame is still near 1.
+      offset: field(t => t === 13 || t === 25 ? 0.38 : 0),
+      frame: field(t => t === 18 || (t >= 75 && t < 90) ? 0 : t === 25 ? 0.35 : 0.99),
+      velocity: field(() => 0.5), pedal,
+    }, 0, true);
+    return decoder.finish().map(n => [n.startTime, n.duration]);
+  };
+  expect(decode()).toEqual([[0, 0.25], [0.5, 0.25]]);
+  expect(decode(field(() => 0))).toEqual(decode());
+  expect(decode(field(() => 1))).toEqual([[0, 0.5], [0.5, 0.25]]);
+});
+
+it("bridges a brief pedal dip across windows and preserves a final release", () => {
+  const decoder = pianoDecoder(8);
+  for (const index of [0, 1]) {
+    const field = (fn: (t: number) => number) =>
+      Float32Array.from({ length: 1001 }, (_, i) => fn(index * 500 + i)).buffer;
+    decoder.append({
+      msg: "INFER_DONE", numClasses: 1, numFrames: 1001,
+      onset: field(t => t === 700 ? 1 : 0), velocity: field(() => 0.5),
+      offset: field(t => t === 748 ? 1 : 0), pedal: field(() => 1),
+      frame: field(t => (t >= 748 && t < 753) || t >= 799 ? 0 : 1),
+    }, index, index === 1);
+  }
+  const notes = decoder.finish();
+  expect(notes).toHaveLength(1);
+  expect(notes[0].duration).toBeCloseTo(0.99);
+});
+
 it("recognizes fast subdivisions and uses durations to distinguish major and minor", () => {
   expect(detectBPM(Array.from({ length: 32 }, (_, i) => i * 0.3))).toBe(100);
   const pitches = [61, 64, 68, 65, 65, 65];

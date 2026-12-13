@@ -63,6 +63,8 @@ Imported MIDI files retain tempo and meter changes. Sustained notes display ties
 
 Open **Transcription options** to adjust key, meter, pitch range, minimum note duration and amplitude. Keep the original onset times or snap them to sixteenth or thirty-second notes (default). While the audio stays open, choosing **Analyze** again after these edits or a BPM change reuses the detected notes. Changing the model or its sensitivity runs detection again. Basic Pitch and Piano Transcription have separate thresholds.
 
+**Piano Transcription** uses the detected sustain pedal and the sound of each note to estimate how long it rings. Striking the same key again starts a new note. To update a saved score, analyze the original recording again.
+
 Tempo is fixed by default. With automatic BPM, enable **Follow tempo** to estimate tempo per measure and save changes in both the score and MIDI. Enter a BPM to lock the tempo.
 
 In **Settings → Audio Score**, lower Onset Threshold slightly for missing notes or raise Min Note Duration to filter short notes. For 6/8 time, set Beats per Measure to 6 and Beat Unit to 8. Choose **Cut Bass** under Pitch Range to exclude low notes. Select **Save** and analyze the original audio again.
