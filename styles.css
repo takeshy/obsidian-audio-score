@@ -780,6 +780,7 @@
 }
 
 .audio-score-main-tabs {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -823,8 +824,80 @@
 
 .audio-score-main-canvas-area {
   flex: 1;
+  min-height: 0;
   overflow: auto;
-  padding: 8px;
+  overflow-anchor: none;
+}
+
+.audio-score-main-canvas-area .audio-score-canvas {
+  position: sticky;
+  top: 0;
+  left: 0;
+  max-width: none;
+}
+
+.audio-score-view-controls,
+.audio-score-zoom {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.audio-score-view-controls {
+  flex-wrap: wrap;
+}
+
+.audio-score-view-controls button {
+  color: var(--as-text-secondary);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 1px solid var(--as-border);
+  border-radius: 5px;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.audio-score-view-controls button[aria-pressed="true"] {
+  color: var(--as-accent);
+  background-color: color-mix(in srgb, var(--as-accent) 9%, transparent);
+  border-color: color-mix(in srgb, var(--as-accent) 36%, transparent);
+}
+
+.audio-score-view-controls button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.audio-score-view-controls button:hover:not(:disabled) {
+  background-color: var(--as-bg-secondary);
+}
+
+.audio-score-zoom {
+  gap: 0;
+}
+
+.audio-score-zoom button {
+  min-width: 28px;
+  font-size: 16px;
+  border-radius: 0;
+}
+
+.audio-score-zoom button:first-child {
+  border-radius: 5px 0 0 5px;
+}
+
+.audio-score-zoom button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+
+.audio-score-zoom button:nth-child(2) {
+  font-size: 12px;
+  min-width: 50px;
+  border-inline: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .audio-score-main-empty {
@@ -849,13 +922,12 @@
   --as-accent: var(--interactive-accent);
 }
 
-.audio-score-workspace .audio-score-container,
-.audio-score-workspace .audio-score-main {
+.audio-score-workspace .audio-score-container {
   height: auto;
 }
 
-.audio-score-workspace .audio-score-main-canvas-area {
-  overflow-x: auto;
+.audio-score-workspace .audio-score-main {
+  height: clamp(320px, 70vh, 920px);
 }
 
 /* Desktop score tabs and right sidebar */

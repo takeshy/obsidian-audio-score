@@ -62,6 +62,7 @@ function topics(ja: boolean, mobile: boolean): Topic[] {
     alt: "再生中の小節が色付きで表示された楽譜と MIDI・テキスト・PDF の保存ボタン",
     steps: [
       ["再生位置を選ぶ", "「再生」で先頭から、五線譜の小節を選ぶとそこから再生します。再生中の小節には色が付きます。「停止」で止めます。"],
+      ["表示を調整する", "− と ＋ で倍率を変えます。「追従」を切ると再生中も自由にスクロールできます。「簡略譜」を切ると画面と PDF に元の音価とタイを表示します。再生音は変わりません。"],
       ["ピアノ音源", "初回の再生時に約2 MBの音源を端末に保存します。以降はオフラインでも再生できます。音源を取得できない場合は合成音で再生します。"],
       ["書き出す", mobile
         ? "演奏データは「MIDI を Vault に保存」、小節ごとの音名と音価は「テキスト」、印刷用の楽譜は「PDF」を選びます。"
@@ -73,6 +74,7 @@ function topics(ja: boolean, mobile: boolean): Topic[] {
     alt: "The current measure highlighted during playback and the MIDI, text and PDF buttons",
     steps: [
       ["Play from the staff", "Select Play to start at the beginning or select a measure to start there. The current bar is highlighted. Choose Stop to finish."],
+      ["Adjust the view", "Use − and + to zoom. Turn off Follow to scroll freely during playback. Turn off Simplify to show original note values and ties on screen and in the PDF. Playback stays the same."],
       ["Piano sound", "The first playback saves about 2 MB of piano samples on this device for offline use. If the samples are unavailable, you’ll hear a synthesized tone."],
       ["Export", mobile
         ? "Choose Save MIDI to vault for performance data, Text for note names and durations by measure, or PDF for a printable score."

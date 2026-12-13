@@ -4,6 +4,7 @@
  */
 
 import { PDFDocument, PDFPage } from "pdf-lib";
+import { pageSystems } from "./scoreLayout";
 import { ScoreData } from "../types";
 import { renderSystems, getSystemLayouts, RenderOptions } from "./ScoreRenderer";
 import type { ChordAnnotation } from "../types";
@@ -32,6 +33,7 @@ export async function exportScorePdf(
   title: string,
   chordAnnotations: ChordAnnotation[],
   save: (name: string, content: ArrayBuffer) => Promise<unknown>,
+  simplify = true,
 ): Promise<void> {
   // Printable area in mm
   const printW = A4_W - MARGIN_LEFT - MARGIN_RIGHT; // 190mm
@@ -44,6 +46,7 @@ export async function exportScorePdf(
   // Get layout information at this width
   const renderOpts: RenderOptions = {
     width: canvasWidthPx,
+    simplify,
     backgroundColor: "#ffffff",
     staffColor: "#333333",
     noteColor: "#000000",
@@ -53,7 +56,7 @@ export async function exportScorePdf(
   const layout = getSystemLayouts(score, renderOpts);
   if (!layout.systems.length) throw new Error("Empty score");
   const canvas = createEl("canvas");
-  canvas.width = Math.ceil(layout.canvasWidth);
+  canvas.width = Math.ceil(canvasWidthPx);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Cannot create canvas context");
 
@@ -73,9 +76,6 @@ export async function exportScorePdf(
     });
   }
 
-  const step = layout.staffHeight + layout.systemGap;
-  const top = Math.max(layout.topMargin, layout.systemGap / 2);
-  const bottom = layout.staffHeight + layout.systemGap / 2;
   for (let first = 0; first < layout.systems.length;) {
     const sheet = pdf.addPage(pageSize);
     if (!first && title) {
@@ -83,10 +83,9 @@ export async function exportScorePdf(
     }
     const extra = !first && title ? TITLE_HEIGHT + 2 : 0;
     const available = mmToPx(printH - extra);
-    const count = Math.max(1, 1 + Math.floor((available - top - bottom) / step));
-    const page = layout.systems.slice(first, first + count)
-      .map((system, i) => ({ ...system, y: top + i * step }));
-    canvas.height = Math.ceil(page[page.length - 1].y + bottom);
+    const page = pageSystems(layout.systems, first, available);
+    const last = page[page.length - 1];
+    canvas.height = Math.ceil(last.top + last.height);
     renderSystems(ctx, score, page, renderOpts);
     await addImage(sheet, canvas, MARGIN_TOP + extra);
     first += page.length;

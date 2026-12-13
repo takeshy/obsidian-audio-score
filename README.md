@@ -38,6 +38,10 @@ For piano recordings, try **Piano Transcription**. For a mixed recording, run **
 
 Choose **Play** to start at the beginning or select a measure on the staff to start there. The current measure is highlighted. On desktop, choose **PDF** in the main tab or **Save MIDI to vault** and **Text** in the right sidebar.
 
+Scores spanning low and high registers use a grand staff split at middle C (C4). Dense measures get more space, with bar numbers and chord names above the staff. Use **− / +** to zoom and select the percentage to reset to 100%. Turn **Follow** off to read ahead while listening.
+
+**Simplify** is on by default. It shortens overlapping notes at the next attack on the same staff to reduce ties. Turn it off to see the original written durations and ties. This setting also applies to the PDF. Playback, saved scores and MIDI exports stay unchanged.
+
 ![Highlighted measure during playback and MIDI, text and PDF controls](docs/images/guide/en-playing.png)
 
 | Action | Saved file |

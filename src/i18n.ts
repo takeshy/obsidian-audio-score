@@ -67,6 +67,14 @@ export interface Translations {
   // Playback
   play: string;
   stop: string;
+  grandStaff: string;
+  zoomIn: string;
+  zoomOut: string;
+  zoomReset: string;
+  simplify: string;
+  simplifyHint: string;
+  follow: string;
+  followHint: string;
   loadingPiano: string;
   pianoUnsaved: string;
   pianoFallback: string;
@@ -146,6 +154,14 @@ const en: Translations = {
   analyzeCurrentFile: "Analyze",
   play: "Play",
   stop: "Stop",
+  grandStaff: "Grand staff",
+  zoomIn: "Zoom in",
+  zoomOut: "Zoom out",
+  zoomReset: "Reset zoom",
+  simplify: "Simplify",
+  simplifyHint: "Shorten overlapping notes on the staff and in the PDF. Playback stays unchanged.",
+  follow: "Follow",
+  followHint: "Scroll to the current measure during playback",
   loadingPiano: "Loading piano…",
   pianoUnsaved: "Piano could not be saved offline",
   pianoFallback: "Piano unavailable. Using synth.",
@@ -222,6 +238,14 @@ const ja: Translations = {
   analyzeCurrentFile: "解析",
   play: "再生",
   stop: "停止",
+  grandStaff: "大譜表",
+  zoomIn: "拡大",
+  zoomOut: "縮小",
+  zoomReset: "倍率をリセット",
+  simplify: "簡略譜",
+  simplifyHint: "楽譜と PDF で重なる音の余韻を短く表示します。再生は変わりません。",
+  follow: "追従",
+  followHint: "再生中の小節まで自動スクロール",
   loadingPiano: "ピアノ音源を準備中…",
   pianoUnsaved: "ピアノ音源を端末に保存できませんでした",
   pianoFallback: "音源を読み込めず合成音で再生中",

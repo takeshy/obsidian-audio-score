@@ -9,6 +9,7 @@ import {
 } from "../types";
 import { fillRests } from "./noteSegmenter";
 import {
+  midiTiming,
   midiToNoteName,
   midiToFrequency,
   detectKey,
@@ -348,9 +349,11 @@ export function parseMidi(data: Uint8Array): ScoreData {
   fillRests(measures, 60, beatsPerMeasure, 0, beatUnit);
   let totalDuration = 0;
   for (const measure of measures) {
-    measure.startTime = seconds(measure.startTime!);
+    const barStart = measure.startTime!;
+    measure.startTime = seconds(barStart);
     measure.endTime = seconds(measure.endTime!);
     for (const note of measure.notes) {
+      midiTiming.set(note, { offset: note.startTime - barStart, duration: note.duration });
       const end = seconds(note.startTime + note.duration);
       note.startTime = seconds(note.startTime);
       note.duration = end - note.startTime;

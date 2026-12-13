@@ -1,3 +1,4 @@
+import { midiTiming } from "./musicTheory";
 import { describe, it, expect } from "vitest";
 import { exportScoreToMidi } from "./midiExport";
 import { withChordNames } from "./chordNames";
@@ -245,6 +246,20 @@ describe("MIDI performance and written time", () => {
 
   it("does not turn a zero-length note into a whole note", () => {
     expect(parseMidi(trackFile([0, ...on, 0, ...off])).measures).toHaveLength(0);
+  });
+
+  it("keeps written beats evenly spaced in musical time when the tempo changes mid-bar", () => {
+    const bytes = trackFile([
+      0, ...on, 96, ...off,
+      0, 255, 81, 3, 15, 66, 64,
+      0, ...on, 96, ...off, 0, ...on, 96, ...off, 0, ...on, 96, ...off,
+    ]);
+    const score = parseMidi(bytes);
+    const notes = score.measures[0].notes;
+    expect(notes.map(n => n.startTime)).toEqual([0, 0.5, 1.5, 2.5]);
+    expect(notes.map(n => midiTiming.get(n)?.offset)).toEqual([0, 1, 2, 3]);
+    expect(notes.map(n => midiTiming.get(n)?.duration)).toEqual([1, 1, 1, 1]);
+    expect(exportScoreToMidi(score)).toEqual(bytes);
   });
 
   it("uses ticks for meter and the full tempo map for the playback clock", () => {

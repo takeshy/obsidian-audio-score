@@ -1,453 +1,272 @@
-/**
- * Canvas 2D sheet music renderer.
- * Draws staff lines, clef, key signature, time signature, notes,
- * stems, flags, accidentals, ledger lines, and bar lines.
- */
-
+import type { ScoreData, ClefType } from "../types";
+import { measuresToText } from "../core/scoreParser";
 import {
-  ScoreData,
-  DetectedNote,
-  ClefType,
-  KeySignature,
-  Measure,
-} from "../types";
-import { midiToStaffPosition, getAccidental } from "../core/musicTheory";
-import type { ChordAnnotation } from "../types";
-import { BeatGroup, groupBeats, measuresToText } from "../core/scoreParser";
+  getSystemLayouts, measureAt, STAFF_LEFT, METER_WIDTH, KEY_STEP,
+  type EventGroup, type SystemLayout, type LayoutOptions,
+} from "./scoreLayout";
 
-/** Convert hex color to rgba string. */
-function hexToRgba(hex: string, alpha: number): string {
-  const h = hex.replace("#", "");
-  const r = parseInt(h.substring(0, 2), 16) || 0;
-  const g = parseInt(h.substring(2, 4), 16) || 0;
-  const b = parseInt(h.substring(4, 6), 16) || 0;
-  return `rgba(${r},${g},${b},${alpha})`;
-}
+export { getSystemLayouts, type SystemLayout } from "./scoreLayout";
 
-/** Layout constants */
-const STAFF_LINE_SPACING = 10; // pixels between staff lines
-const STAFF_LINES = 5;
-const STAFF_HEIGHT = STAFF_LINE_SPACING * (STAFF_LINES - 1); // 40px
-const TOP_MARGIN = 50;
-const BOTTOM_MARGIN = 30;
-const LEFT_MARGIN = 15;
-const RIGHT_MARGIN = 10;
-const CLEF_WIDTH = 35;
-const KEY_SIG_WIDTH = 14; // per accidental
-const TIME_SIG_WIDTH = 24;
-const NOTE_HEAD_RX = 4; // horizontal radius
-const NOTE_HEAD_RY = 3; // vertical radius
-const STEM_LENGTH = 28;
-const FLAG_LENGTH = 10;
-const BARLINE_GAP = 8; // space before/after barline
-const DECOR_PAD = 10; // extra space between decorations (clef/key/time) and note area
-const SYSTEM_GAP = 140; // vertical gap between systems
-const BAR_LINE_EXTRA = 2;
+const STAFF_LINE_SPACING = 10;
+const STAFF_HEIGHT = 40;
+const NOTE_HEAD_RX = 5.5;
+const NOTE_HEAD_RY = 4;
 
-/** Duration-proportional width units (quarter note = 1.0) */
-const DURATION_WIDTH: Record<string, number> = {
-  whole: 3.0,
-  half: 2.0,
-  quarter: 1.0,
-  eighth: 0.7,
-  sixteenth: 0.5,
-  thirty_second: 0.35,
-};
-
-/** Compute width units for a single beat group. */
-function beatUnits(bg: BeatGroup): number {
-  const base = DURATION_WIDTH[bg.durationType] ?? 1.0;
-  return bg.dotted ? base * 1.3 : base;
-}
-
-export interface RenderOptions {
-  width: number;
+export interface RenderOptions extends LayoutOptions {
   backgroundColor?: string;
   staffColor?: string;
   noteColor?: string;
   accentColor?: string;
-  chordAnnotations?: ChordAnnotation[];
   highlightMeasure?: number;
 }
 
-const DEFAULT_OPTIONS: Required<RenderOptions> = {
-  width: 800,
-  backgroundColor: "#ffffff",
-  staffColor: "#333333",
-  noteColor: "#000000",
-  accentColor: "#2563eb",
-  chordAnnotations: [],
-  highlightMeasure: 0,
-};
+export function calculateSize(score: ScoreData, options: RenderOptions) {
+  const { canvasWidth, height } = getSystemLayouts(score, options);
+  return { width: canvasWidth, height };
+}
 
-/**
- * Calculate required canvas dimensions for the score.
- */
-/** Extra vertical space above each system when chord annotations are present. */
-const CHORD_TOP_EXTRA = 15;
+export function hitTestMeasure(score: ScoreData, options: RenderOptions, x: number, y: number) {
+  const row = getSystemLayouts(score, options).systems.find(s => y >= s.top && y < s.top + s.height);
+  return row ? measureAt(row, x) : null;
+}
 
-/**
- * Compute the minimum top margin so that high notes are not clipped.
- * Scans all notes and ensures enough space above the staff for ledger lines,
- * accidentals, and the score header.
- */
-function computeTopMargin(score: ScoreData, baseTopMargin: number): number {
-  let minNoteY = 0; // most negative offset relative to staffTop
-  for (const measure of score.measures) {
-    for (const note of measure.notes) {
-      if (note.midi < 0) continue;
-      const y = noteToY(note.midi, 0, score.clef, score.key);
-      if (y < minNoteY) minNoteY = y;
+export function renderScore(ctx: CanvasRenderingContext2D, score: ScoreData, options: RenderOptions) {
+  const layout = getSystemLayouts(score, options);
+  renderSystems(ctx, score, layout.systems, { ...options, width: layout.canvasWidth });
+}
+
+function line(ctx: CanvasRenderingContext2D, x: number, y: number, endX: number, endY: number, width = 1) {
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(endX, endY);
+  ctx.stroke();
+}
+
+export function renderSystems(
+  ctx: CanvasRenderingContext2D, score: ScoreData, systems: SystemLayout[], opts: RenderOptions,
+) {
+  const ink = opts.noteColor ?? "#15171a";
+  const staff = opts.staffColor ?? "#666";
+  const accent = opts.accentColor ?? "#2563eb";
+  ctx.fillStyle = opts.backgroundColor ?? "#fff";
+  ctx.fillRect(0, 0, opts.width, ctx.canvas.height / ctx.getTransform().d);
+  for (const row of systems) {
+    ctx.save();
+    // Extremely dense systems can scroll on screen. Fit them to paper on export.
+    ctx.scale(Math.min(row.scaleX, opts.width / row.width), 1);
+    const left = STAFF_LEFT;
+    const right = row.width - 12;
+    const bottom = row.y + row.lower + STAFF_HEIGHT;
+    if (row.measures[0].number === 1) {
+      ctx.fillStyle = ink;
+      ctx.font = "600 13px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("♩ = " + score.bpm, left, 18);
+      ctx.textAlign = "right";
+      ctx.fillText(score.key.root + " " + score.key.mode, right, 18);
+    }
+    for (const bar of row.bars) {
+      const active = bar.number === opts.highlightMeasure;
+      if (active) {
+        ctx.save();
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = 0.12;
+        ctx.fillRect(bar.x, row.top + row.labelY - 13, bar.width, row.height - row.labelY + 5);
+        ctx.restore();
+      }
+      ctx.textAlign = "right";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = active ? accent : staff;
+      ctx.font = "600 11px sans-serif";
+      ctx.fillText(String(bar.number), bar.x + 3, row.top + row.labelY);
+      ctx.textAlign = "left";
+      ctx.fillStyle = active ? accent : ink;
+      ctx.font = "bold 14px sans-serif";
+      for (const col of bar.columns) {
+        if (col.label) ctx.fillText(col.label, col.x - 5, row.top + row.labelY, col.labelWidth);
+      }
+    }
+    for (const [index, clef] of row.clefs.entries()) {
+      const y = row.y + index * row.lower;
+      ctx.strokeStyle = staff;
+      for (let i = 0; i < 5; i++) line(ctx, left, y + i * 10, right, y + i * 10, 0.9);
+      ctx.fillStyle = ink;
+      ctx.strokeStyle = ink;
+      if (clef === "treble") drawTreble(ctx, left + 16, y);
+      else drawBass(ctx, left + 12, y);
+      const keyEnd = drawKeySignature(ctx, left + 32, y, score.key.accidentals, clef, ink);
+      const first = row.measures[0];
+      if (row.meter) drawTimeSignature(ctx, keyEnd, y, first.totalBeats, first.beatUnit ?? score.beatUnit, ink);
+      const ties = new Map<number, number>();
+      for (const [i, bar] of row.bars.entries()) {
+        drawEvents(ctx, bar.staves[index], y, bar.x, bar.x + bar.width, ink, ties, i === row.bars.length - 1);
+      }
+    }
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
+    if (row.lower) {
+      line(ctx, left, row.y, left, bottom);
+      drawBrace(ctx, left - 4, row.y, bottom);
+    }
+    for (const bar of row.bars) {
+      const x = bar.x + bar.width;
+      const final = bar.number === score.measures.length;
+      if (final) line(ctx, x - 5, row.y, x - 5, bottom);
+      line(ctx, x, row.y, x, bottom, final ? 3.5 : 1.1);
+    }
+    ctx.restore();
+  }
+}
+
+function drawBrace(ctx: CanvasRenderingContext2D, x: number, top: number, bottom: number) {
+  const mid = (top + bottom) / 2;
+  ctx.beginPath();
+  ctx.moveTo(x, top);
+  for (const end of [top, bottom]) {
+    const d = (mid - end) / 4;
+    ctx.moveTo(x, end);
+    ctx.bezierCurveTo(x - 17, end + d, x + 5, mid - d, x - 10, mid);
+    ctx.bezierCurveTo(x + 10, mid - d, x - 13, end + d, x, end);
+  }
+  ctx.fill();
+}
+
+// Draw clefs as paths so webviews without music fonts use the same glyphs.
+function drawTreble(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.save();
+  ctx.translate(x, y + 30);
+  ctx.beginPath();
+  ctx.moveTo(-3, 6);
+  ctx.bezierCurveTo(-15, -3, 3, -16, 9, -4);
+  ctx.bezierCurveTo(16, 12, -9, 20, -13, 2);
+  ctx.bezierCurveTo(-17, -13, 12, -22, 2, -41);
+  ctx.bezierCurveTo(-13, -29, 12, 11, 4, 21);
+  ctx.bezierCurveTo(0, 27, -10, 23, -8, 17);
+  ctx.lineWidth = 1.65;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-12, 6);
+  ctx.bezierCurveTo(-19, -15, 12, -25, 2, -41);
+  ctx.bezierCurveTo(19, -21, -13, -12, -12, 6);
+  ctx.moveTo(-4, 5);
+  ctx.bezierCurveTo(-9, -3, 5, -10, 9, -2);
+  ctx.bezierCurveTo(3, -16, -14, -4, -4, 5);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(-5, 18, 3.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawBass(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.beginPath();
+  ctx.moveTo(x - 8, y + 11);
+  ctx.bezierCurveTo(x - 9, y - 6, x + 28, y - 4, x - 9, y + 33);
+  ctx.bezierCurveTo(x + 19, y + 9, x + 1, y - 10, x - 8, y + 11);
+  ctx.fill();
+  for (const [dx, dy, r] of [[-5, 11, 4], [14, 5, 1.8], [14, 15, 1.8]]) {
+    ctx.beginPath();
+    ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawEvents(ctx: CanvasRenderingContext2D, events: EventGroup[], y: number,
+  left: number, right: number, ink: string, ties: Map<number, number>, lastBar: boolean) {
+  ctx.fillStyle = ctx.strokeStyle = ink;
+  for (const event of events) {
+    if (!event.heads.length) {
+      drawRest(ctx, event.x, y, event.type, ink);
+      if (event.dotted) {
+        ctx.beginPath();
+        ctx.arc(event.x + 9, y + 15, 1.6, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+      continue;
+    }
+    const leftShift = Math.min(0, ...event.heads.map(h => h.shift));
+    const rightShift = Math.max(0, ...event.heads.map(h => h.shift));
+    for (const head of event.heads) {
+      const x = event.x + head.shift;
+      const cy = y + head.y;
+      drawLedgerLines(ctx, x, cy, y, ink);
+      if (head.sign) drawAccidental(ctx, event.x + leftShift - 17 - 11 * head.signColumn, cy, head.sign, ink);
+      drawNoteHead(ctx, x, cy, !head.hollow, ink);
+      if (event.dotted) {
+        ctx.beginPath();
+        ctx.arc(event.x + rightShift + 10, cy - (head.y % 10 === 0 ? 5 : 0), 1.65, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+      if (head.incoming || head.outgoing) {
+        const sign = event.up ? 1 : -1;
+        const ty = cy + sign * 5;
+        const arc = (a: number, b: number) => {
+          if (b <= a) return;
+          const rise = sign * Math.min(12, (b - a) / 2);
+          ctx.beginPath();
+          ctx.moveTo(a, ty);
+          ctx.quadraticCurveTo((a + b) / 2, ty + rise, b, ty);
+          ctx.quadraticCurveTo((a + b) / 2, ty + rise + sign * 3, a, ty);
+          ctx.fill();
+        };
+        // Draw one continuous curve across a bar line. Only split it
+        // when the continuation is on the next system or PDF page.
+        if (head.incoming) {
+          arc(ties.get(head.midi) ?? left + 1, x - 4);
+          ties.delete(head.midi);
+        }
+        if (head.outgoing) {
+          if (lastBar) arc(x + 5, right - 1);
+          else ties.set(head.midi, x + 5);
+        }
+      }
     }
   }
-  if (minNoteY >= 0) return baseTopMargin;
-  // Space for: note head + ledger lines + score header (15px) + padding
-  const needed = -minNoteY + 25;
-  return Math.max(baseTopMargin, needed);
-}
 
-export function calculateSize(
-  score: ScoreData,
-  options: RenderOptions
-): { width: number; height: number } {
-  const opts = { ...DEFAULT_OPTIONS, ...options };
-  const hasChords = opts.chordAnnotations && opts.chordAnnotations.length > 0;
-  const topMargin = computeTopMargin(score, hasChords ? TOP_MARGIN + CHORD_TOP_EXTRA : TOP_MARGIN);
-  const systemGap = hasChords ? SYSTEM_GAP + CHORD_TOP_EXTRA : SYSTEM_GAP;
-  const layout = layoutSystems(score, opts, topMargin, systemGap);
-  const height = layout.systems.length * (STAFF_HEIGHT + systemGap) + topMargin + BOTTOM_MARGIN;
-  return { width: layout.canvasWidth, height };
-}
-
-export interface SystemLayout {
-  measures: Measure[];
-  y: number; // top of staff
-}
-
-/** Fixed number of measures per system. */
-const MEASURES_PER_SYSTEM = 3;
-
-function meterChanged(score: ScoreData, measure: Measure) {
-  const prev = score.measures[measure.number - 2];
-  return !prev || prev.totalBeats !== measure.totalBeats || prev.beatUnit !== measure.beatUnit;
-}
-
-function layoutSystems(
-  score: ScoreData,
-  opts: Required<RenderOptions>,
-  topMargin: number = TOP_MARGIN,
-  systemGap: number = SYSTEM_GAP,
-): { systems: SystemLayout[]; canvasWidth: number } {
-  const systems: SystemLayout[] = [];
-
-  for (let i = 0; i < score.measures.length;) {
+  // A beam connects the outside stems. Shorter secondary beams and hooks
+  // distinguish mixed eighths, sixteenths and thirty-seconds.
+  for (let i = 0; i < events.length;) {
+    const first = events[i];
+    if (!first.heads.length || first.type === "whole") { i++; continue; }
     let end = i + 1;
-    while (end < score.measures.length && end - i < Math.max(1, Math.min(MEASURES_PER_SYSTEM, Math.floor(opts.width / 240))) &&
-      !meterChanged(score, score.measures[end])) end++;
-    systems.push({
-      measures: score.measures.slice(i, end),
-      y: topMargin + systems.length * (STAFF_HEIGHT + systemGap),
-    });
+    while (first.beam != null && end < events.length && events[end].beam === first.beam) end++;
+    const direction = first.up ? -1 : 1;
+    const stemX = (event: EventGroup) => event.x - direction * 4.9;
+    const tip = (event: EventGroup) => y + (first.up ? event.heads[event.heads.length - 1] : event.heads[0]).y + direction * 30;
+    const last = events[end - 1];
+    const slope = Math.max(-0.12, Math.min(0.12, (tip(last) - tip(first)) / (last.x - first.x || 1)));
+    let intercept = tip(first);
+    for (let j = i + 1; j < end; j++) {
+      const limit = tip(events[j]) - slope * (events[j].x - first.x);
+      intercept = first.up ? Math.min(intercept, limit) : Math.max(intercept, limit);
+    }
+    for (let j = i; j < end; j++) {
+      const event = events[j];
+      const x = stemX(event);
+      const base = first.up ? event.heads[0] : event.heads[event.heads.length - 1];
+      const sy = intercept + slope * (event.x - first.x);
+      line(ctx, x, y + base.y, x, sy, 1.35);
+      for (let level = 0; level < event.flags; level++) {
+        const by = sy - direction * level * 6;
+        if (first.beam == null) {
+          ctx.beginPath();
+          ctx.moveTo(x, by);
+          ctx.bezierCurveTo(x + 3, by - direction * 7, x + 14, by - direction * 8, x + 6, by - direction * 19);
+          ctx.quadraticCurveTo(x + 10, by - direction * 10, x, by - direction * 5);
+          ctx.fill();
+        } else {
+          const next = j + 1 < end ? events[j + 1] : undefined;
+          if (!next || next.flags <= level) {
+            if (j > i && events[j - 1].flags > level) continue;
+          }
+          const span = next && next.flags > level ? next.x - event.x : j === i ? 8 : -8;
+          line(ctx, x, by, x + span, by + slope * span, 4);
+        }
+      }
+    }
     i = end;
   }
-
-  return { systems, canvasWidth: opts.width };
-}
-
-/**
- * Expose layout information for external consumers (e.g. PDF export).
- */
-export function getSystemLayouts(
-  score: ScoreData,
-  opts: RenderOptions,
-): {
-  systems: SystemLayout[];
-  canvasWidth: number;
-  staffHeight: number;
-  systemGap: number;
-  topMargin: number;
-  bottomMargin: number;
-} {
-  const fullOpts = { ...DEFAULT_OPTIONS, ...opts };
-  const hasChords = fullOpts.chordAnnotations && fullOpts.chordAnnotations.length > 0;
-  const topM = computeTopMargin(score, hasChords ? TOP_MARGIN + CHORD_TOP_EXTRA : TOP_MARGIN);
-  const sysGap = hasChords ? SYSTEM_GAP + CHORD_TOP_EXTRA : SYSTEM_GAP;
-  const { systems, canvasWidth } = layoutSystems(score, fullOpts, topM, sysGap);
-  return {
-    systems,
-    canvasWidth,
-    staffHeight: STAFF_HEIGHT,
-    systemGap: sysGap,
-    topMargin: topM,
-    bottomMargin: BOTTOM_MARGIN,
-  };
-}
-
-/**
- * Render the complete score to a canvas context.
- */
-export function renderScore(
-  ctx: CanvasRenderingContext2D,
-  score: ScoreData,
-  options: RenderOptions
-): void {
-  const opts = { ...DEFAULT_OPTIONS, ...options };
-  const hasChords = opts.chordAnnotations && opts.chordAnnotations.length > 0;
-  const topMargin = computeTopMargin(score, hasChords ? TOP_MARGIN + CHORD_TOP_EXTRA : TOP_MARGIN);
-  const systemGap = hasChords ? SYSTEM_GAP + CHORD_TOP_EXTRA : SYSTEM_GAP;
-
-  const { systems, canvasWidth } = layoutSystems(score, opts, topMargin, systemGap);
-
-  renderSystems(ctx, score, systems, { ...opts, width: canvasWidth });
-}
-
-/** Draw a page of systems with page-relative coordinates. */
-export function renderSystems(
-  ctx: CanvasRenderingContext2D, score: ScoreData, systems: SystemLayout[], options: RenderOptions,
-) {
-  const opts = { ...DEFAULT_OPTIONS, ...options };
-  ctx.fillStyle = opts.backgroundColor;
-  ctx.fillRect(0, 0, opts.width, ctx.canvas.height / ctx.getTransform().d);
-  if (systems[0]?.measures[0]?.number === 1) {
-    drawScoreHeader(ctx, systems[0].y, opts.width, score, opts.noteColor);
-  }
-  const chords = new Map<string, string>();
-  for (const a of opts.chordAnnotations ?? []) chords.set(a.measureNumber + "/" + a.beatIndex, a.chordName);
-  for (const system of systems) renderSystem(ctx, score, system, opts, chords);
-}
-
-function renderSystem(
-  ctx: CanvasRenderingContext2D,
-  score: ScoreData,
-  system: SystemLayout,
-  opts: Required<RenderOptions>,
-  chords: Map<string, string>,
-): void {
-  const staffTop = system.y;
-  const staffLeft = LEFT_MARGIN;
-  const staffRight = opts.width - RIGHT_MARGIN;
-
-  // Draw staff lines
-  drawStaffLines(ctx, staffLeft, staffTop, staffRight, opts.staffColor);
-
-  // Draw clef
-  let decorEndX = staffLeft + 5;
-  drawClef(ctx, decorEndX, staffTop, score.clef, opts.noteColor);
-  decorEndX += CLEF_WIDTH;
-
-  // Draw key signature
-  decorEndX = drawKeySignature(ctx, decorEndX, staffTop, score.key.accidentals, score.clef, opts.noteColor);
-
-  // Show meter changes at the beginning of a new system.
-  const first = system.measures[0];
-  if (meterChanged(score, first)) {
-    drawTimeSignature(ctx, decorEndX, staffTop, first.totalBeats, first.beatUnit ?? score.beatUnit, opts.noteColor);
-    decorEndX += TIME_SIG_WIDTH;
-  }
-
-  decorEndX += DECOR_PAD;
-
-  // Equal-width measure layout
-  const numMeasures = system.measures.length;
-  const measureWidth = (staffRight - decorEndX) / numMeasures;
-
-  for (let mi = 0; mi < numMeasures; mi++) {
-    const measure = system.measures[mi];
-    const measureStartX = decorEndX + mi * measureWidth;
-
-    // Highlight current playback measure
-    if (opts.highlightMeasure > 0 && measure.number === opts.highlightMeasure) {
-      ctx.save();
-      ctx.fillStyle = hexToRgba(opts.accentColor, 0.15);
-      ctx.fillRect(measureStartX, staffTop - 5, measureWidth, STAFF_HEIGHT + 10);
-      ctx.restore();
-    }
-
-    const accidentals = new Map<number, number>();
-    const beats = groupBeats(measure.notes);
-
-    // Total beat units in this measure for proportional placement
-    let totalUnits = 0;
-    for (const bg of beats) totalUnits += beatUnits(bg);
-    if (totalUnits <= 0) totalUnits = 1;
-
-    const noteAreaWidth = measureWidth - BARLINE_GAP * 2;
-    let cumUnits = 0;
-
-    for (let beatIdx = 0; beatIdx < beats.length; beatIdx++) {
-      const bg = beats[beatIdx];
-      const noteX = measureStartX + BARLINE_GAP + (cumUnits / totalUnits) * noteAreaWidth;
-
-      const chord = chords.get(measure.number + "/" + beatIdx);
-      if (chord) drawChordName(ctx, noteX, staffTop, chord, opts.noteColor);
-
-      // Check if this beat group is a rest (all notes have midi < 0)
-      const isRest = bg.notes.every((n) => n.midi < 0);
-      if (isRest) {
-        drawRest(ctx, noteX, staffTop, bg.durationType, opts.noteColor);
-      } else {
-        // Draw all note heads + ledger lines + accidentals at the same x
-        for (const note of bg.notes) {
-          if (note.midi < 0) continue;
-          const position = midiToStaffPosition(note.midi, score.key.accidentals < 0);
-          const previous = accidentals.get(position);
-          let accidental = getAccidental(note.midi, score.key);
-          if (previous === note.midi) accidental = "";
-          else if (previous != null) {
-            const blackKey = [1, 3, 6, 8, 10].includes(note.midi % 12);
-            accidental = blackKey ? (score.key.accidentals < 0 ? "b" : "#") : "n";
-          }
-          accidentals.set(position, note.midi);
-          drawNoteHead_full(ctx, noteX, staffTop, note, score.clef, score.key, opts.noteColor, accidental);
-          if (note.tieToNext || note.continuation) {
-            const y = noteToY(note.midi, staffTop, score.clef, score.key) + 5;
-            const arc = (a: number, b: number) => {
-              ctx.beginPath();
-              ctx.moveTo(a, y);
-              ctx.quadraticCurveTo((a + b) / 2, y + 8, b, y);
-              ctx.strokeStyle = opts.noteColor;
-              ctx.stroke();
-            };
-            if (note.continuation) arc(measureStartX, noteX);
-            if (note.tieToNext) arc(noteX, measureStartX + measureWidth);
-          }
-        }
-        // Draw a single shared stem/flags/dot for the beat group
-        drawStemForGroup(ctx, noteX, staffTop, bg, score.clef, score.key, opts.noteColor);
-      }
-      cumUnits += beatUnits(bg);
-    }
-
-    // Bar line between measures
-    if (mi < numMeasures - 1) {
-      const barlineX = measureStartX + measureWidth;
-      drawBarLine(ctx, barlineX, staffTop, opts.staffColor);
-    }
-  }
-
-  // Final bar line (double)
-  drawFinalBarLine(ctx, staffRight - 5, staffTop, opts.staffColor);
-}
-
-function drawStaffLines(
-  ctx: CanvasRenderingContext2D,
-  left: number,
-  top: number,
-  right: number,
-  color: string
-): void {
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1;
-  for (let i = 0; i < STAFF_LINES; i++) {
-    const y = top + i * STAFF_LINE_SPACING;
-    ctx.beginPath();
-    ctx.moveTo(left, y);
-    ctx.lineTo(right, y);
-    ctx.stroke();
-  }
-}
-
-function drawClef(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  staffTop: number,
-  clef: ClefType,
-  color: string
-): void {
-  ctx.fillStyle = color;
-  ctx.font = "bold 28px serif";
-  ctx.textBaseline = "middle";
-
-  if (clef === "treble") {
-    // Draw treble clef using canvas paths (Unicode U+1D11E not available in most fonts)
-    drawTrebleClef(ctx, x + 14, staffTop, color);
-  } else {
-    // Draw bass clef using canvas paths
-    drawBassClef(ctx, x + 10, staffTop, color);
-  }
-}
-
-/** Draw a simplified treble clef (G clef) using canvas paths */
-function drawTrebleClef(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  staffTop: number,
-  color: string
-): void {
-  const scale = STAFF_HEIGHT / 40;
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = 1.8 * scale;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-
-  // Main S-curve of the treble clef
-  const baseY = staffTop + STAFF_HEIGHT / 2;
-  ctx.beginPath();
-  // Bottom curl
-  ctx.moveTo(cx - 2 * scale, baseY + 18 * scale);
-  ctx.quadraticCurveTo(cx - 8 * scale, baseY + 14 * scale, cx - 6 * scale, baseY + 8 * scale);
-  ctx.quadraticCurveTo(cx - 4 * scale, baseY + 2 * scale, cx + 2 * scale, baseY - 2 * scale);
-  // Upper curve
-  ctx.quadraticCurveTo(cx + 10 * scale, baseY - 10 * scale, cx + 6 * scale, baseY - 18 * scale);
-  ctx.quadraticCurveTo(cx + 2 * scale, baseY - 24 * scale, cx - 4 * scale, baseY - 20 * scale);
-  // Back down through center
-  ctx.quadraticCurveTo(cx - 8 * scale, baseY - 16 * scale, cx - 4 * scale, baseY - 6 * scale);
-  ctx.quadraticCurveTo(cx - 1 * scale, baseY + 2 * scale, cx + 0 * scale, baseY + 10 * scale);
-  ctx.stroke();
-
-  // Vertical line through center
-  ctx.beginPath();
-  ctx.moveTo(cx, baseY - 22 * scale);
-  ctx.lineTo(cx, baseY + 20 * scale);
-  ctx.stroke();
-
-  // Bottom circle
-  ctx.beginPath();
-  ctx.arc(cx - 1 * scale, baseY + 20 * scale, 2.5 * scale, 0, 2 * Math.PI);
-  ctx.fill();
-
-  ctx.restore();
-}
-
-/** Draw a simplified bass clef (F clef) using canvas paths */
-function drawBassClef(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  staffTop: number,
-  color: string
-): void {
-  const scale = STAFF_HEIGHT / 40;
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = 1.8 * scale;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-
-  // Main curve - starts from the 4th line (F line), curls down
-  const baseY = staffTop + STAFF_LINE_SPACING; // 2nd line from top (F3)
-  ctx.beginPath();
-  ctx.arc(cx - 2 * scale, baseY, 3.5 * scale, 0, 2 * Math.PI);
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.moveTo(cx + 1 * scale, baseY);
-  ctx.quadraticCurveTo(cx + 12 * scale, baseY + 2 * scale, cx + 10 * scale, baseY + 12 * scale);
-  ctx.quadraticCurveTo(cx + 8 * scale, baseY + 22 * scale, cx - 2 * scale, baseY + 24 * scale);
-  ctx.stroke();
-
-  // Two dots (to the right of the curve)
-  const dotX = cx + 14 * scale;
-  ctx.beginPath();
-  ctx.arc(dotX, baseY - 3 * scale, 1.5 * scale, 0, 2 * Math.PI);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(dotX, baseY + 7 * scale, 1.5 * scale, 0, 2 * Math.PI);
-  ctx.fill();
-
-  ctx.restore();
 }
 
 function drawKeySignature(
@@ -461,7 +280,7 @@ function drawKeySignature(
   if (accidentals === 0) return x;
 
   ctx.fillStyle = color;
-  ctx.font = "13px serif";
+  ctx.font = "bold 22px serif";
   ctx.textBaseline = "middle";
 
   // Sharp positions on treble clef (line/space from top, 0-indexed)
@@ -482,7 +301,7 @@ function drawKeySignature(
   for (let i = 0; i < count && i < positions.length; i++) {
     const y = staffTop + positions[i] * STAFF_LINE_SPACING;
     ctx.fillText(symbol, x, y);
-    x += KEY_SIG_WIDTH * 0.8;
+    x += KEY_STEP;
   }
 
   return x + 5;
@@ -497,106 +316,14 @@ function drawTimeSignature(
   color: string
 ): void {
   ctx.fillStyle = color;
-  ctx.font = "bold 15px serif";
+  ctx.font = "bold 20px serif";
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
 
-  const centerX = x + TIME_SIG_WIDTH / 2;
+  const centerX = x + METER_WIDTH / 2;
   ctx.fillText(String(numerator), centerX, staffTop + STAFF_HEIGHT * 0.25);
   ctx.fillText(String(denominator), centerX, staffTop + STAFF_HEIGHT * 0.75);
   ctx.textAlign = "left";
-}
-
-/** Convert a note's MIDI to Y coordinate on staff. */
-function noteToY(midi: number, staffTop: number, clef: ClefType, key: KeySignature): number {
-  const pos = midiToStaffPosition(midi, key.accidentals < 0);
-  if (clef === "treble") {
-    return staffTop + (10 - pos) * (STAFF_LINE_SPACING / 2);
-  }
-  // Bass clef: top line is A3 (diatonic position -2)
-  return staffTop + (-2 - pos) * (STAFF_LINE_SPACING / 2);
-}
-
-/** Draw note head, ledger lines, and accidental (no stem/flags/dot). */
-function drawNoteHead_full(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  staffTop: number,
-  note: DetectedNote,
-  clef: ClefType,
-  key: KeySignature,
-  color: string,
-  accidental: string,
-): void {
-  if (note.midi < 0) return;
-
-  const y = noteToY(note.midi, staffTop, clef, key);
-
-  drawLedgerLines(ctx, x, y, staffTop, color);
-
-  if (accidental) {
-    drawAccidental(ctx, x - 12, y, accidental, color);
-  }
-
-  const filled = note.durationType !== "whole" && note.durationType !== "half";
-  drawNoteHead(ctx, x, y, filled, color);
-}
-
-/** Draw a single shared stem, flags, and dot for a beat group (chord or single note). */
-function drawStemForGroup(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  staffTop: number,
-  bg: BeatGroup,
-  clef: ClefType,
-  key: KeySignature,
-  color: string
-): void {
-  const validNotes = bg.notes.filter((n) => n.midi >= 0);
-  if (validNotes.length === 0) return;
-
-  const ys = validNotes.map((n) => noteToY(n.midi, staffTop, clef, key));
-  const minY = ys.reduce((a, b) => Math.min(a, b));
-  const maxY = ys.reduce((a, b) => Math.max(a, b));
-  const avgY = (minY + maxY) / 2;
-
-  // Stem direction: up if average note is below staff center
-  const stemUp = avgY > staffTop + STAFF_HEIGHT / 2;
-
-  if (bg.durationType !== "whole") {
-    // Stem from the outermost note head to STEM_LENGTH beyond
-    const stemBaseY = stemUp ? maxY : minY;
-    const stemTipY = stemUp ? minY - STEM_LENGTH : maxY + STEM_LENGTH;
-
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    if (stemUp) {
-      ctx.moveTo(x + NOTE_HEAD_RX - 1, stemBaseY);
-      ctx.lineTo(x + NOTE_HEAD_RX - 1, stemTipY);
-    } else {
-      ctx.moveTo(x - NOTE_HEAD_RX + 1, stemBaseY);
-      ctx.lineTo(x - NOTE_HEAD_RX + 1, stemTipY);
-    }
-    ctx.stroke();
-
-    // Flags at stem tip
-    if (bg.durationType === "eighth" || bg.durationType === "sixteenth" || bg.durationType === "thirty_second") {
-      const numFlags = bg.durationType === "thirty_second" ? 3 : bg.durationType === "sixteenth" ? 2 : 1;
-      // drawFlags expects the note Y that the stem was drawn from
-      const flagNoteY = stemUp ? minY : maxY;
-      drawFlags(ctx, x, flagNoteY, stemUp, numFlags, color);
-    }
-  }
-
-  // Dot: draw beside the outermost note head (top for stem-up, bottom for stem-down)
-  if (bg.dotted) {
-    const dotY = stemUp ? minY : maxY;
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(x + NOTE_HEAD_RX + 5, dotY, 1.5, 0, 2 * Math.PI);
-    ctx.fill();
-  }
 }
 
 /** Draw a rest symbol at the staff center for the given duration type. */
@@ -645,46 +372,22 @@ function drawRest(
       ctx.fill();
       break;
     }
-    case "eighth": {
-      // Dot + angled stem + flag
-      ctx.beginPath();
-      ctx.arc(x, midY - 2, 2, 0, 2 * Math.PI);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(x, midY - 2);
-      ctx.lineTo(x + 1, midY + 8);
-      ctx.stroke();
-      break;
-    }
-    case "sixteenth": {
-      // Two dots + angled stem
-      ctx.beginPath();
-      ctx.arc(x, midY - 5, 2, 0, 2 * Math.PI);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(x, midY + 1, 2, 0, 2 * Math.PI);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(x, midY - 5);
-      ctx.lineTo(x + 1, midY + 8);
-      ctx.stroke();
-      break;
-    }
+    case "eighth":
+    case "sixteenth":
     case "thirty_second": {
-      // Three dots + angled stem
-      ctx.beginPath();
-      ctx.arc(x, midY - 8, 1.5, 0, 2 * Math.PI);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(x, midY - 2, 1.5, 0, 2 * Math.PI);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(x, midY + 4, 1.5, 0, 2 * Math.PI);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(x, midY - 8);
-      ctx.lineTo(x + 1, midY + 10);
-      ctx.stroke();
+      const count = durationType === "eighth" ? 1 : durationType === "sixteenth" ? 2 : 3;
+      const top = midY - (count === 3 ? 14 : 5);
+      line(ctx, x + 5, top - 1, x + 1 - 2 * count, top + 6 + 8 * count, 1.5);
+      for (let i = 0; i < count; i++) {
+        const cx = x - 2 * i, cy = top + 8 * i;
+        ctx.beginPath();
+        ctx.arc(cx - 2, cy, 2.5, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(cx - 2, cy + 2);
+        ctx.quadraticCurveTo(cx + 2, cy + 3, cx + 5, cy);
+        ctx.stroke();
+      }
       break;
     }
   }
@@ -718,46 +421,6 @@ function drawNoteHead(
   ctx.restore();
 }
 
-function drawFlags(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  up: boolean,
-  count: number,
-  color: string
-): void {
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = 1.5;
-
-  for (let i = 0; i < count; i++) {
-    const offset = i * 6;
-    ctx.beginPath();
-    if (up) {
-      const stemX = x + NOTE_HEAD_RX - 1;
-      const stemTop = y - STEM_LENGTH + offset;
-      ctx.moveTo(stemX, stemTop);
-      ctx.quadraticCurveTo(
-        stemX + 10,
-        stemTop + FLAG_LENGTH * 0.4,
-        stemX + 2,
-        stemTop + FLAG_LENGTH
-      );
-    } else {
-      const stemX = x - NOTE_HEAD_RX + 1;
-      const stemBottom = y + STEM_LENGTH - offset;
-      ctx.moveTo(stemX, stemBottom);
-      ctx.quadraticCurveTo(
-        stemX - 10,
-        stemBottom - FLAG_LENGTH * 0.4,
-        stemX - 2,
-        stemBottom - FLAG_LENGTH
-      );
-    }
-    ctx.stroke();
-  }
-}
-
 function drawAccidental(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -766,7 +429,7 @@ function drawAccidental(
   color: string
 ): void {
   ctx.fillStyle = color;
-  ctx.font = "11px serif";
+  ctx.font = "bold 20px serif";
   ctx.textBaseline = "middle";
 
   let symbol = "";
@@ -809,136 +472,6 @@ function drawLedgerLines(
     }
   }
 
-}
-
-function drawBarLine(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  staffTop: number,
-  color: string
-): void {
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(x, staffTop - BAR_LINE_EXTRA);
-  ctx.lineTo(x, staffTop + STAFF_HEIGHT + BAR_LINE_EXTRA);
-  ctx.stroke();
-}
-
-function drawFinalBarLine(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  staffTop: number,
-  color: string
-): void {
-  ctx.strokeStyle = color;
-  // Thin line
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(x - 5, staffTop - BAR_LINE_EXTRA);
-  ctx.lineTo(x - 5, staffTop + STAFF_HEIGHT + BAR_LINE_EXTRA);
-  ctx.stroke();
-  // Thick line
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(x, staffTop - BAR_LINE_EXTRA);
-  ctx.lineTo(x, staffTop + STAFF_HEIGHT + BAR_LINE_EXTRA);
-  ctx.stroke();
-}
-
-/** Draw tempo marking and key label above the first system. */
-function drawScoreHeader(
-  ctx: CanvasRenderingContext2D,
-  staffTop: number,
-  canvasWidth: number,
-  score: ScoreData,
-  color: string,
-): void {
-  const y = staffTop - 15;
-
-  ctx.save();
-  ctx.fillStyle = color;
-  ctx.textBaseline = "bottom";
-  ctx.textAlign = "left";
-
-  // Left: tempo marking  ♩= {bpm}
-  ctx.font = "16px serif";
-  ctx.fillText("♩", LEFT_MARGIN + 5, y);
-  const noteWidth = ctx.measureText("♩").width;
-  ctx.font = "bold 11px sans-serif";
-  ctx.fillText(`= ${score.bpm}`, LEFT_MARGIN + 5 + noteWidth + 1, y);
-
-  // Right: key  {root} {mode}
-  ctx.textAlign = "right";
-  ctx.fillText(`${score.key.root} ${score.key.mode}`, canvasWidth - RIGHT_MARGIN, y);
-
-  ctx.restore();
-}
-
-/** Draw a chord name above the staff. */
-function drawChordName(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  staffTop: number,
-  chordName: string,
-  color: string,
-): void {
-  ctx.save();
-  ctx.fillStyle = color;
-  ctx.font = "bold 10px sans-serif";
-  ctx.textBaseline = "bottom";
-  ctx.textAlign = "left";
-  ctx.fillText(chordName, x - 4, staffTop - 4);
-  ctx.restore();
-}
-
-/**
- * Hit-test a CSS coordinate against the score layout.
- * Returns the 1-based measure number at (x, y), or null if no measure was hit.
- */
-export function hitTestMeasure(
-  score: ScoreData,
-  options: RenderOptions,
-  x: number,
-  y: number,
-): number | null {
-  const opts = { ...DEFAULT_OPTIONS, ...options };
-  const hasChords = opts.chordAnnotations && opts.chordAnnotations.length > 0;
-  const topMargin = computeTopMargin(score, hasChords ? TOP_MARGIN + CHORD_TOP_EXTRA : TOP_MARGIN);
-  const systemGap = hasChords ? SYSTEM_GAP + CHORD_TOP_EXTRA : SYSTEM_GAP;
-  const { systems } = layoutSystems(score, opts, topMargin, systemGap);
-
-  for (const system of systems) {
-    const staffTop = system.y;
-    // Generous vertical hit area: from above chord annotations to below staff
-    if (y < staffTop - 20 || y > staffTop + STAFF_HEIGHT + 20) continue;
-
-    const staffLeft = LEFT_MARGIN;
-    const staffRight = opts.width - RIGHT_MARGIN;
-
-    // Compute decorEndX (same logic as renderSystem)
-    let decorEndX = staffLeft + 5 + CLEF_WIDTH;
-    const keyAccCount = Math.abs(score.key.accidentals);
-    if (keyAccCount > 0) {
-      decorEndX += keyAccCount * KEY_SIG_WIDTH * 0.8 + 5;
-    }
-    if (meterChanged(score, system.measures[0])) {
-      decorEndX += TIME_SIG_WIDTH;
-    }
-    decorEndX += DECOR_PAD;
-
-    const numMeasures = system.measures.length;
-    const measureWidth = (staffRight - decorEndX) / numMeasures;
-
-    for (let mi = 0; mi < numMeasures; mi++) {
-      const measureStartX = decorEndX + mi * measureWidth;
-      const measureEndX = measureStartX + measureWidth;
-      if (x >= measureStartX && x < measureEndX) {
-        return system.measures[mi].number;
-      }
-    }
-  }
-  return null;
 }
 
 /**
