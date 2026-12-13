@@ -297,13 +297,18 @@ export function parseAudioScore(text: string): ScoreData {
       (score.chordAnnotations != null && (!Array.isArray(score.chordAnnotations) ||
         score.chordAnnotations.length > MAX_NOTES || !score.chordAnnotations.every(validAnnotation)))) invalid();
 
-  const bar = measureSeconds(score.bpm, score.beatsPerMeasure, score.beatUnit);
+  const variable = score.measures.some(m => m?.bpm != null);
   const origin = score.downbeatOffset ?? 0;
   let count = 0;
   let legacyTies = false;
+  const fixedBar = measureSeconds(score.bpm, score.beatsPerMeasure, score.beatUnit);
+  let nextBar = origin;
   for (const [index, m] of score.measures.entries()) {
-    const start = origin + index * bar;
-    const end = start + bar;
+    if (variable && (!m || m.bpm == null || !Number.isFinite(m.bpm) || m.bpm < 40 || m.bpm > 220 ||
+        m.startTime == null || m.endTime == null)) invalid();
+    const start = variable ? nextBar : origin + index * fixedBar;
+    const end = start + measureSeconds(m?.bpm ?? score.bpm, score.beatsPerMeasure, score.beatUnit);
+    nextBar = end;
     if (!m || m.number !== index + 1 || !Array.isArray(m.notes) ||
         (count += m.notes.length) > MAX_NOTES ||
         (m.startTime != null && (!Number.isFinite(m.startTime) || Math.abs(m.startTime - start) > 1e-6)) ||

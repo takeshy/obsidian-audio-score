@@ -67,6 +67,20 @@ export interface Translations {
   // Playback
   play: string;
   stop: string;
+  adjustScore: string;
+  grid: string;
+  originalTiming: string;
+  variableTempo: string;
+  sensitivity: string;
+  automatic: string;
+  retained: string;
+  allStems: string;
+  original: string;
+  changeStems: string;
+  thenAnalyze: string;
+  cachedNotes: string;
+  eta: string;
+  invalidAnalysis: string;
   grandStaff: string;
   zoomIn: string;
   zoomOut: string;
@@ -154,6 +168,20 @@ const en: Translations = {
   analyzeCurrentFile: "Analyze",
   play: "Play",
   stop: "Stop",
+  adjustScore: "Transcription options",
+  grid: "Note timing",
+  originalTiming: "As played",
+  variableTempo: "Follow tempo (auto BPM)",
+  sensitivity: "Changing sensitivity reruns the detector.",
+  automatic: "Auto",
+  retained: "Keep tracks",
+  allStems: "All six tracks",
+  original: "Original",
+  changeStems: "Clear tracks and choose again",
+  thenAnalyze: "Analyze after separation",
+  cachedNotes: "Detected notes ready to reuse",
+  eta: "About {s}s left",
+  invalidAnalysis: "Check the note length, volume and sensitivity settings.",
   grandStaff: "Grand staff",
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
@@ -238,6 +266,20 @@ const ja: Translations = {
   analyzeCurrentFile: "解析",
   play: "再生",
   stop: "停止",
+  adjustScore: "採譜の調整",
+  grid: "発音位置",
+  originalTiming: "演奏どおり",
+  variableTempo: "テンポ変化を追う（自動 BPM）",
+  sensitivity: "検出感度を変えると再推論します。",
+  automatic: "自動",
+  retained: "残す音源",
+  allStems: "全6パート",
+  original: "原曲",
+  changeStems: "分離結果をクリアして選び直す",
+  thenAnalyze: "分離後に続けて解析",
+  cachedNotes: "検出済みの音符を再利用できます",
+  eta: "残り約 {s} 秒",
+  invalidAnalysis: "音符長・音量・検出感度の設定値を確認してください。",
   grandStaff: "大譜表",
   zoomIn: "拡大",
   zoomOut: "縮小",

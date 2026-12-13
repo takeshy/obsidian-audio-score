@@ -59,18 +59,29 @@ export function exportScoreToMidi(score: ScoreData): Uint8Array {
   // Imports are read-only. Preserve track layout, tempo, controllers and instruments.
   if (score.sourceMidi) return score.sourceMidi.slice();
   const events: MidiEvent[] = [];
-  const usPerQuarter = Math.round(60_000_000 / score.bpm);
-
-  // Meta: Set Tempo
-  events.push({
-    absoluteTick: 0,
-    data: [
-      0xff, 0x51, 0x03,
-      (usPerQuarter >> 16) & 0xff,
-      (usPerQuarter >> 8) & 0xff,
-      usPerQuarter & 0xff,
-    ],
-  });
+  const downbeat = score.downbeatOffset ?? 0;
+  const barTicks = score.beatsPerMeasure * 4 / score.beatUnit * TICKS_PER_QUARTER;
+  const tempos = [{ time: downbeat, tick: 0, bpm: score.measures[0]?.bpm ?? score.bpm }];
+  for (const [index, bar] of score.measures.entries()) {
+    if (bar.bpm && bar.startTime != null && bar.bpm !== tempos[tempos.length - 1].bpm) {
+      tempos.push({ time: bar.startTime, tick: index * barTicks, bpm: bar.bpm });
+    }
+  }
+  for (const tempo of tempos) {
+    const us = Math.round(60_000_000 / tempo.bpm);
+    events.push({ absoluteTick: tempo.tick, data: [0xff, 0x51, 3, us >> 16, (us >> 8) & 255, us & 255] });
+  }
+  // Convert both endpoints independently. Holds can cross tempo changes.
+  function toTick(time: number) {
+    let lo = 0, hi = tempos.length;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tempos[mid].time <= time) lo = mid;
+      else hi = mid;
+    }
+    const tempo = tempos[lo];
+    return Math.round(tempo.tick + (time - tempo.time) * tempo.bpm / 60 * TICKS_PER_QUARTER);
+  }
 
   // Meta: Time Signature
   const numerator = score.beatsPerMeasure;
@@ -89,8 +100,6 @@ export function exportScoreToMidi(score: ScoreData): Uint8Array {
   });
 
   // Convert notes to MIDI events
-  const beatDuration = 60 / score.bpm;
-  const downbeat = score.downbeatOffset ?? 0;
 
   for (const measure of score.measures) {
     for (const note of measure.notes) {
@@ -99,10 +108,8 @@ export function exportScoreToMidi(score: ScoreData): Uint8Array {
       const noteStartSec = note.startTime;
       const channel = note.channel ?? 0;
 
-      const startTick = Math.round(
-        ((noteStartSec - downbeat) / beatDuration) * TICKS_PER_QUARTER,
-      );
-      const durationTicks = Math.max(1, Math.round(note.duration / beatDuration * TICKS_PER_QUARTER));
+      const startTick = toTick(noteStartSec);
+      const durationTicks = Math.max(1, toTick(noteStartSec + note.duration) - startTick);
 
       // Velocity: map amplitude (0-1) to MIDI velocity (1-127), default 80
       const velocity = note.amplitude > 0

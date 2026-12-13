@@ -141,7 +141,7 @@ function barLayout(
   const groups = groupBeats(bar.notes);
   const offsets = groups.map(group => {
     const first = group.notes[0];
-    const offset = midiTiming.get(first)?.offset ?? (first.startTime - start) * score.bpm / 60;
+    const offset = midiTiming.get(first)?.offset ?? (first.startTime - start) * (bar.bpm ?? score.bpm) / 60;
     return Math.max(0, Math.min(length - 1, offset * 8));
   });
   for (const [index, group] of groups.entries()) {
@@ -193,7 +193,7 @@ function barLayout(
       const heads: Head[] = [];
       const signs: number[] = [];
       for (const note of notes) {
-        const duration = midiTiming.get(note)?.duration ?? note.duration * score.bpm / 60;
+        const duration = midiTiming.get(note)?.duration ?? note.duration * (bar.bpm ?? score.bpm) / 60;
         // In the simplified view the next attack on this staff releases
         // overlapping pedal tails. Only show a tie if it actually continues.
         const release = tick + Math.max(1, Math.round(duration * 8));

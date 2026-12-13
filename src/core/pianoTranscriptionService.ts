@@ -8,6 +8,7 @@
  */
 
 import { loadWasm } from "./wasmAsset";
+import { workerLimit } from "./analysisOptions";
 import { workerRequest } from "./workerRequest";
 import { DetectedNote } from "../types";
 import { midiToNoteName, midiToFrequency } from "./musicTheory";
@@ -30,7 +31,7 @@ const OFFSET_THRESHOLD = 0.3;
 const FRAME_THRESHOLD = 0.1;
 
 /** Default number of parallel ORT workers. */
-export const DEFAULT_PT_WORKERS = Math.min(typeof navigator === "undefined" ? 2 : navigator.hardwareConcurrency || 2, 4);
+export const DEFAULT_PT_WORKERS = workerLimit(4);
 
 /** Inline Web Worker code for ORT inference */
 const WORKER_CODE = `
@@ -177,7 +178,9 @@ async function fetchModelCached(
 type Inference = Extract<WorkerMsg, { msg: "INFER_DONE" }>;
 
 /** Consume each frame once and keep each pitch active across worker boundaries. */
-export function pianoDecoder(duration: number) {
+export function pianoDecoder(duration: number, onsetThreshold = ONSET_THRESHOLD, frameThreshold = FRAME_THRESHOLD) {
+  // Latch each attack once. A fresh rise during sustain is another key strike.
+  const latched = new Set<number>();
   const active = new Map<number, { startTime: number; amplitude: number }>();
   const notes: DetectedNote[] = [];
   function close(midi: number, end: number) {
@@ -206,9 +209,14 @@ export function pianoDecoder(duration: number) {
         for (let pitch = 0; pitch < result.numClasses; pitch++) {
           const pos = t * result.numClasses + pitch;
           const midi = BEGIN_NOTE + pitch;
-          if (offset[pos] >= OFFSET_THRESHOLD || frame[pos] < FRAME_THRESHOLD) close(midi, time);
-          if (!active.has(midi) && onset[pos] >= ONSET_THRESHOLD) {
+          const level = onset[pos];
+          if (level < onsetThreshold * 0.6 || level === 0) latched.delete(midi);
+          if (level > 0 && level >= onsetThreshold && !latched.has(midi)) {
+            latched.add(midi);
+            close(midi, time);
             active.set(midi, { startTime: time, amplitude: Math.min(1, velocity[pos]) });
+          } else if (!latched.has(midi) && (frame[pos] < frameThreshold || offset[pos] >= OFFSET_THRESHOLD)) {
+            close(midi, time);
           }
         }
       }
@@ -231,6 +239,8 @@ export async function detectPitchPianoTranscription(
   onProgress?: (percent: number) => void,
   numWorkersOpt?: number,
   signal?: AbortSignal,
+  onsetThreshold = ONSET_THRESHOLD,
+  frameThreshold = FRAME_THRESHOLD,
 ): Promise<DetectedNote[]> {
   signal?.throwIfAborted();
   onProgress?.(0);
@@ -282,7 +292,7 @@ export async function detectPitchPianoTranscription(
     onProgress?.(30);
 
     // Keep at most one batch of model outputs in memory. Decode in time order.
-    const decoder = pianoDecoder(audioBuffer.duration);
+    const decoder = pianoDecoder(audioBuffer.duration, onsetThreshold, frameThreshold);
     for (let first = 0; first < segmentCount; first += workers.length) {
       signal?.throwIfAborted();
       const batch = await Promise.all(workers.slice(0, segmentCount - first).map((worker, i) => {

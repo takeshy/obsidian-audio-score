@@ -1,3 +1,4 @@
+import { tempoLabel } from "../core/musicTheory";
 import type { ScoreData, ClefType } from "../types";
 import { measuresToText } from "../core/scoreParser";
 import {
@@ -62,7 +63,7 @@ export function renderSystems(
       ctx.fillStyle = ink;
       ctx.font = "600 13px sans-serif";
       ctx.textAlign = "left";
-      ctx.fillText("♩ = " + score.bpm, left, 18);
+      ctx.fillText("♩ = " + tempoLabel(score), left, 18);
       ctx.textAlign = "right";
       ctx.fillText(score.key.root + " " + score.key.mode, right, 18);
     }
@@ -479,7 +480,7 @@ function drawLedgerLines(
  */
 export function scoreToText(score: ScoreData): string {
   const header = [
-    `BPM: ${score.bpm}`,
+    `BPM: ${tempoLabel(score)}`,
     `Key: ${score.key.root} ${score.key.mode}`,
     `Time: ${score.beatsPerMeasure}/${score.beatUnit}`,
     `Clef: ${score.clef}`,

@@ -44,7 +44,8 @@ function topics(ja: boolean, mobile: boolean): Topic[] {
     alt: "Morning.wav の BPM 指定、音源分離、解析モデル、解析ボタン",
     steps: [
       ["まずはそのまま解析", "BPM 指定は空欄で自動検出します。Basic Pitch を選び、「解析」を押すとオフラインで採譜できます。テンポがずれたら BPM を入力して再度解析します。"],
-      ["特定の楽器だけ聴きたいとき", "「音源分離」で処理後、piano や vocals などを選びます。選んだ音を「再生」で確認し、「解析」で採譜するか「Vault に保存」で WAV を保存します。"],
+      ["特定の楽器だけ聴きたいとき", "「残す音源」で楽器を選び「音源分離」を押します。「分離後に続けて解析」で自動採譜できます。選んだ音を「再生」で確認し、「解析」で採譜するか「Vault に保存」で WAV を保存します。"],
+      ["採譜の調整", "「採譜の調整」で調や拍子、発音位置を変更し、もう一度「解析」を押します。モデルと検出感度が同じなら検出済みの音符を再利用します。"],
       ["通信と中止", "ピアノ専用モデルと音源分離はモデルなどのダウンロードに通信を使います。音声は端末内で処理します。別のタブに移っても解析は続きます。止めるには「中止」を押すか、楽譜タブを閉じます。"],
     ],
   } : {
@@ -52,7 +53,8 @@ function topics(ja: boolean, mobile: boolean): Topic[] {
     alt: "BPM override, separation, model and Analyze controls for Morning.wav",
     steps: [
       ["Start with Basic Pitch", "Leave BPM Override blank and choose Analyze for offline transcription. If the tempo sounds wrong, enter the BPM and analyze again."],
-      ["Isolate an instrument", "Run Source Separation and choose a stem such as piano or vocals. Use Play to listen, Analyze to transcribe or Save to vault to keep a WAV file."],
+      ["Isolate an instrument", "Choose a track under Keep tracks and run Source Separation. Enable Analyze after separation to transcribe it automatically. Use Play to listen, Analyze to transcribe or Save to vault to keep a WAV file."],
+      ["Transcription options", "Adjust the key, meter or onset grid and choose Analyze again. Keeping the model and thresholds unchanged reuses detected notes."],
       ["Downloads and cancellation", "Piano Transcription and Demucs use the network to load models and runtimes. Audio stays on your device. Analysis continues when you switch tabs. Select Cancel or close the score tab to stop processing."],
     ],
   };

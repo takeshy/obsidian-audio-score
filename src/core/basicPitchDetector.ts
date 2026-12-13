@@ -4,7 +4,7 @@
  */
 
 import * as tf from "@tensorflow/tfjs";
-import { BasicPitch, noteFramesToTime, outputToNotesPoly } from "@spotify/basic-pitch";
+import { BasicPitch, outputToNotesPoly } from "@spotify/basic-pitch";
 import { DetectedNote } from "../types";
 import { midiToNoteName, midiToFrequency } from "./musicTheory";
 
@@ -21,9 +21,14 @@ async function createModel() {
 /** basic-pitch requires 22050 Hz mono input */
 const TARGET_SR = 22050;
 
-/** Limit the frame and onset arrays to one minute at a time */
-const MAX_SEGMENT_SECS = 60;
-const SEGMENT_SAMPLES = MAX_SEGMENT_SECS * TARGET_SR; // 1,323,000
+// Each model window yields 172 frames, 15 discarded on either side.
+// Derive timestamps from the actual hop. Rounding to 86 fps loses ~400 ms/min.
+const WINDOW = 2 * TARGET_SR - 256;
+const MARGIN = 15 * 256;
+const HOP = WINDOW - 2 * MARGIN;
+const FRAMES = 142;
+const FRAME_SECONDS = HOP / (FRAMES * TARGET_SR);
+const BATCH = 36 * FRAMES; // about one minute, plus one window of context per side
 
 /**
  * Resample and downmix an AudioBuffer to 22050 Hz mono Float32Array
@@ -66,69 +71,81 @@ export async function detectPitchBasicPitch(
   // basic-pitch requires 22050 Hz mono; resample if needed
   const mono = await resampleToMono(audioBuffer);
 
-  const numSegments = Math.ceil(mono.length / SEGMENT_SAMPLES);
-
+  const count = Math.ceil(mono.length * FRAMES / HOP);
+  const frames: number[][] = [];
+  const onsets: number[][] = [];
   const notes: DetectedNote[] = [];
-  for (let seg = 0; seg < numSegments; seg++) {
-    const start = seg * SEGMENT_SAMPLES;
-    const chunk = mono.subarray(start, start + SEGMENT_SAMPLES);
-    const timeOffsetSec = start / TARGET_SR;
+  const previous = new Map<number, DetectedNote>();
+  let base = 0;
+  let next = 0;
 
-    const frames: number[][] = [];
-    const onsets: number[][] = [];
-    await evaluateFrames(model, graph, chunk, frames, onsets, fraction => {
-      onProgress?.((seg + fraction) / numSegments * 100);
-    }, signal);
-
-    signal?.throwIfAborted();
-    if (frames.length <= minNoteLength) continue;
-    const notesPoly = outputToNotesPoly(frames, onsets, onsetThreshold, frameThreshold, minNoteLength);
-    for (const n of noteFramesToTime(notesPoly)) notes.push({
-      midi: n.pitchMidi,
-      name: midiToNoteName(n.pitchMidi),
-      startTime: n.startTimeSeconds + timeOffsetSec,
-      duration: n.durationSeconds,
-      durationType: "quarter" as const,
-      dotted: false,
-      frequency: midiToFrequency(n.pitchMidi),
-      amplitude: n.amplitude,
-    });
+  // Decode overlapping ranges of the same stream. Own attacks in [next, end)
+  // and extend sustained notes found again in the left context.
+  function decode(end: number) {
+    if (frames.length > minNoteLength) {
+      const events = outputToNotesPoly(frames, onsets, onsetThreshold, frameThreshold, minNoteLength);
+      for (const event of events.sort((a, b) => a.startFrame - b.startFrame)) {
+        const frame = base + event.startFrame;
+        if (frame >= end) continue;
+        const startTime = frame * FRAME_SECONDS;
+        const finish = Math.min(audioBuffer.duration, (frame + event.durationFrames) * FRAME_SECONDS);
+        const midi = event.pitchMidi;
+        const prior = previous.get(midi);
+        if (frame < next) {
+          if (prior && prior.startTime + prior.duration >= next * FRAME_SECONDS && finish > next * FRAME_SECONDS) {
+            prior.duration = finish - prior.startTime;
+          }
+          continue;
+        }
+        if (prior && prior.startTime + prior.duration > startTime) {
+          if (startTime - prior.startTime < 2 * FRAME_SECONDS) {
+            prior.duration = Math.max(prior.duration, finish - prior.startTime);
+            continue;
+          }
+          prior.duration = startTime - prior.startTime;
+        }
+        const note: DetectedNote = {
+          midi, name: midiToNoteName(midi), startTime, duration: finish - startTime,
+          durationType: "quarter", dotted: false, frequency: midiToFrequency(midi), amplitude: event.amplitude,
+        };
+        previous.set(midi, note);
+        notes.push(note);
+      }
+    }
+    const discard = Math.max(0, end - FRAMES - base);
+    frames.splice(0, discard);
+    onsets.splice(0, discard);
+    base += discard;
+    next = end;
   }
-  onProgress?.(100);
-  return notes;
-}
 
-// Match @spotify/basic-pitch 1.0.1 framing. Its asynchronous evaluateModel
-// retains intermediate tensors. Keep each synchronous graph execution in a
-// separate tidy scope, never spanning an await or another plugin's TF work.
-async function evaluateFrames(
-  model: BasicPitch, graph: tf.GraphModel, samples: Float32Array,
-  frames: number[][], onsets: number[][], progress: (fraction: number) => void,
-  signal?: AbortSignal,
-) {
-  const windowSize = 2 * TARGET_SR - 256;
-  const overlap = 30 * 256;
-  const hop = windowSize - overlap;
-  const count = Math.floor(samples.length * Math.floor(TARGET_SR / 256) / TARGET_SR);
-  const padded = new Float32Array(samples.length + overlap / 2 + windowSize);
-  padded.set(samples, overlap / 2);
-  for (let start = 0; frames.length < count; start += hop) {
+  // Keep each synchronous graph execution in its own tidy scope.
+  const inputSamples = new Float32Array(WINDOW);
+  for (let offset = 0; offset < count; offset += FRAMES) {
     signal?.throwIfAborted();
+    const start = offset / FRAMES * HOP - MARGIN;
+    inputSamples.fill(0);
+    inputSamples.set(mono.subarray(Math.max(0, start), start + WINDOW), Math.max(0, -start));
     const result = tf.tidy(() => {
-      const input = tf.tensor3d(padded.subarray(start, start + windowSize), [1, windowSize, 1]);
+      const input = tf.tensor3d(inputSamples, [1, WINDOW, 1]);
       const outputs = graph.execute(input, ["Identity_1", "Identity_2"]) as tf.Tensor3D[];
       return outputs.map(output => model.unwrapOutput(output));
     });
     try {
       const [f, o] = await Promise.all(result.map(tensor => tensor.array()));
-      const take = Math.min(count - frames.length, f.length);
-      if (!take) throw new Error("No frames returned by Basic Pitch");
+      if (f.length !== FRAMES || o.length !== FRAMES) throw new Error("Unexpected Basic Pitch output");
+      const take = Math.min(count - offset, FRAMES);
       frames.push(...f.slice(0, take));
       onsets.push(...o.slice(0, take));
     } finally {
       tf.dispose(result);
     }
-    progress(frames.length / count);
+    if (base + frames.length >= next + BATCH + FRAMES) decode(next + BATCH);
+    onProgress?.(Math.min(99, (offset + FRAMES) / count * 100));
     await new Promise<void>(resolve => window.setTimeout(resolve, 0));
   }
+  signal?.throwIfAborted();
+  if (next < count) decode(count);
+  onProgress?.(100);
+  return notes;
 }

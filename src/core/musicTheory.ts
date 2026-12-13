@@ -3,6 +3,7 @@ import {
   DurationType,
   DURATION_BEATS,
   Measure,
+  ScoreData,
   KeySignature,
   ClefType,
 } from "../types";
@@ -45,52 +46,38 @@ export function pitchClass(midi: number): number {
   return ((midi % 12) + 12) % 12;
 }
 
-/**
- * Detect BPM from onset intervals using histogram mode estimation.
- * Returns the most common inter-onset interval mapped to BPM.
- */
-export function detectBPM(
-  onsetTimes: number[],
-  minBPM: number = 40,
-  maxBPM: number = 220
-): number {
-  if (onsetTimes.length < 2) return 120; // default
-
-  // Compute inter-onset intervals
-  const intervals: number[] = [];
-  for (let i = 1; i < onsetTimes.length; i++) {
-    const dt = onsetTimes[i] - onsetTimes[i - 1];
-    if (dt > 0) intervals.push(dt);
-  }
-  if (intervals.length === 0) return 120;
-
-  // Build histogram with 5ms resolution
-  const resolution = 0.005;
-  const minInterval = 60 / maxBPM;
-  const maxInterval = 60 / minBPM;
-  const bins = new Map<number, number>();
-
-  for (const iv of intervals) {
-    if (iv < minInterval || iv > maxInterval) continue;
-    const binKey = Math.round(iv / resolution);
-    bins.set(binKey, (bins.get(binKey) ?? 0) + 1);
-  }
-
-  if (bins.size === 0) return 120;
-
-  // Find mode (most frequent bin)
-  let bestBin = 0;
-  let bestCount = 0;
-  for (const [bin, count] of bins) {
-    if (count > bestCount) {
-      bestCount = count;
-      bestBin = bin;
+/** Vote for quarter-note periods across several successive attacks. Adjacent
+ * notes can be subdivisions, especially in arpeggios. Keep the simpler
+ * interpretation when evidence for half/double time is ambiguous. */
+export function detectBPM(onsetTimes: number[], minBPM = 40, maxBPM = 220, strengths?: number[]): number {
+  const votes = new Map<number, number>();
+  for (let i = 0; i < onsetTimes.length; i++) {
+    for (let j = i + 1; j < Math.min(i + 9, onsetTimes.length); j++) {
+      const dt = onsetTimes[j] - onsetTimes[i];
+      if (dt > 4) break;
+      if (dt <= 0) continue;
+      const accent = strengths ? Math.min(strengths[i], strengths[j]) : 1;
+      for (const beats of [0.5, 1, 2, 3, 4]) {
+        const bpm = Math.round(60 * beats / dt);
+        if (bpm < minBPM || bpm > maxBPM) continue;
+        const weight = beats === 1 ? 1 : beats === 0.5 ? 0.45 : 0.75 / beats;
+        votes.set(bpm, (votes.get(bpm) ?? 0) + weight * accent / Math.sqrt(j - i));
+      }
     }
   }
-
-  const modeInterval = bestBin * resolution;
-  const bpm = Math.round(60 / modeInterval);
-  return Math.max(minBPM, Math.min(maxBPM, bpm));
+  let best = 120, bestScore = 0;
+  for (const [bpm, count] of votes) {
+    // Tolerate nearby bins without letting isolated fast ornaments set the pulse.
+    let support = count;
+    const radius = Math.ceil(bpm * 0.04);
+    for (let d = 1; d < radius; d++) {
+      support += ((votes.get(bpm - d) ?? 0) + (votes.get(bpm + d) ?? 0)) * (1 - d / radius);
+    }
+    if (bpm > 155) support *= Math.max(0.45, 1 - (bpm - 155) / 65);
+    if (bpm < 55) support *= 0.7;
+    if (support > bestScore) { bestScore = support; best = bpm; }
+  }
+  return best;
 }
 
 /**
@@ -132,15 +119,15 @@ export function quantizeDuration(
  * Detect key signature from a set of MIDI notes.
  * Uses the Krumhansl-Schmuckler key-finding algorithm (simplified).
  */
-export function detectKey(midiNotes: number[]): KeySignature {
+export function detectKey(midiNotes: number[], weights?: number[]): KeySignature {
   if (midiNotes.length === 0) {
     return { root: "C", mode: "major", accidentals: 0 };
   }
 
   // Build pitch class histogram
   const histogram = new Array<number>(12).fill(0);
-  for (const midi of midiNotes) {
-    if (midi >= 0) histogram[pitchClass(midi)]++;
+  for (const [index, midi] of midiNotes.entries()) {
+    if (midi >= 0) histogram[pitchClass(midi)] += weights?.[index] ?? 1;
   }
 
   // Major and minor profiles (Krumhansl-Kessler)
@@ -177,6 +164,10 @@ export function detectKey(midiNotes: number[]): KeySignature {
     }
   }
 
+  return keySignature(bestKey, bestMode);
+}
+
+export function keySignature(bestKey: number, bestMode: "major" | "minor"): KeySignature {
   // Map root to key signature accidentals
   // Circle of fifths: C=0, G=1, D=2, A=3, E=4, B=5, F#=6, F=-1, Bb=-2, Eb=-3, Ab=-4, Db=-5, Gb=-6
   const accidentalMap: Record<number, number> = {
@@ -224,24 +215,27 @@ export function chooseClef(midiNotes: number[]): ClefType {
 /**
  * Detect the downbeat offset — the time of the first beat in the audio.
  * Each onset implies a candidate grid phase (onset mod subdivision).
- * We test every onset's phase and pick the one that minimises the
+ * Sample up to 128 candidates and pick the one that minimises the
  * sum-of-squared residuals across all onsets, then snap the first onset
  * to that grid to produce the downbeat position.
  */
 export function detectDownbeatOffset(
   onsetTimes: number[],
   bpm: number,
+  subdivisions = 8,
 ): number {
   if (onsetTimes.length === 0) return 0;
 
   const beatDuration = 60 / bpm;
-  const subdivision = beatDuration / 8; // 32nd-note grid
+  const subdivision = beatDuration / subdivisions;
 
   // Each onset implies a phase = onset mod subdivision
   let bestPhase = 0;
   let bestError = Infinity;
 
-  for (const candidate of onsetTimes) {
+  const step = Math.max(1, Math.ceil(onsetTimes.length / 128));
+  for (let i = 0; i < onsetTimes.length; i += step) {
+    const candidate = onsetTimes[i];
     const phase = ((candidate % subdivision) + subdivision) % subdivision;
     let error = 0;
     for (const t of onsetTimes) {
@@ -278,6 +272,17 @@ export function quantizeStartTimes(
   });
 }
 
+/** Show the range of estimated tempos when following a performance. */
+export function tempoLabel(score: ScoreData): string {
+  if (score.measures[0]?.bpm == null) return String(score.bpm);
+  let low = Infinity, high = 0;
+  for (const bar of score.measures) {
+    low = Math.min(low, bar.bpm ?? score.bpm);
+    high = Math.max(high, bar.bpm ?? score.bpm);
+  }
+  return low === high ? String(low) : low + "–" + high;
+}
+
 /** Score tempo is always measured in quarter notes per minute. */
 export function measureSeconds(bpm: number, numerator: number, denominator: number): number {
   if (![bpm, numerator, denominator].every(value => Number.isFinite(value) && value > 0)) {
@@ -295,6 +300,7 @@ export function splitIntoMeasures(
   notes: DetectedNote[], bpm: number, beatsPerMeasure: number,
   downbeatOffset = 0, beatUnit = 4,
   changes: { time: number; numerator: number; denominator: number }[] = [],
+  tempos?: number[],
 ): Measure[] {
   const measures: Measure[] = [];
   const epsilon = 1e-8;
@@ -312,11 +318,13 @@ export function splitIntoMeasures(
       origin = start;
       bar = 0;
     }
+    const localBpm = tempos?.[measures.length] ?? tempos?.[tempos.length - 1] ?? bpm;
+    if (tempos) { origin = start; bar = 0; }
     // Measure from the meter origin to avoid accumulating floating-point error.
     const next = Math.min(changes[change]?.time ?? Infinity,
-      origin + ++bar * measureSeconds(bpm, beatsPerMeasure, beatUnit));
+      origin + ++bar * measureSeconds(localBpm, beatsPerMeasure, beatUnit));
     if (!(next > start)) throw new Error("Invalid measure duration");
-    measures.push({ number: measures.length + 1, notes: [], totalBeats: beatsPerMeasure,
+    measures.push({ ...(tempos ? { bpm: localBpm } : {}), number: measures.length + 1, notes: [], totalBeats: beatsPerMeasure,
       beatUnit, startTime: start, endTime: next });
     start = next;
   }
@@ -332,7 +340,7 @@ export function splitIntoMeasures(
       if (++count > MAX_NOTES) throw new Error("Too many notes");
       const onset = index === first ? note.startTime : measure.startTime!;
       const tied = finish > measure.endTime! + epsilon;
-      const { type, dotted } = quantizeDuration(Math.min(finish, measure.endTime!) - onset, bpm);
+      const { type, dotted } = quantizeDuration(Math.min(finish, measure.endTime!) - onset, measure.bpm ?? bpm);
       // Retain the full remaining sound for playback, even from a continuation.
       measure.notes.push({ ...note, startTime: onset, duration: finish - onset, durationType: type, dotted,
         continuation: index > first || undefined, tieToNext: tied || undefined });

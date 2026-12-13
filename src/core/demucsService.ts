@@ -15,6 +15,7 @@
  */
 
 import { loadWasm } from "./wasmAsset";
+import { workerLimit } from "./analysisOptions";
 import { workerRequest } from "./workerRequest";
 import { deleteTemporary, getTemporary, saveTemporary } from "../storage/idb";
 import { StemName } from "../types";
@@ -25,9 +26,6 @@ export const STEM_NAMES: StemName[] = ["drums", "bass", "other", "vocals", "guit
 /** Demucs native sample rate */
 const DEMUCS_SAMPLE_RATE = 44100;
 
-const NUM_STEMS = 6;
-const NUM_CHANNELS = NUM_STEMS * 2; // L+R per stem
-
 /**
  * Overlap added to each chunk boundary so Demucs can process the edge region
  * with full context. Covers the ~1.95-s internal transition zone (7.8 s * 0.25).
@@ -35,7 +33,7 @@ const NUM_CHANNELS = NUM_STEMS * 2; // L+R per stem
 const CROSSFADE_SAMPLES = Math.round(2 * DEMUCS_SAMPLE_RATE); // 2 s ~ 88 200 frames
 
 /** Default number of parallel WASM workers. */
-export const DEFAULT_NUM_WORKERS = 2;
+export const DEFAULT_NUM_WORKERS = workerLimit(2);
 
 /** Maximum chunk length in samples (~30 s). Longer chunks use more WASM heap during inference. */
 const MAX_CHUNK_SAMPLES = Math.round(30 * DEMUCS_SAMPLE_RATE);
@@ -84,6 +82,7 @@ const WORKER_CODE = `
         outs.push(mod._malloc(maxLen * 4));
         outs.push(mod._malloc(maxLen * 4));
       }
+      if (!inL || !inR || outs.some(function(ptr) { return !ptr; })) throw new Error('Demucs allocation failed');
       postMessage({ msg: 'ALLOC_DONE' });
 
     } else if (msg === 'PROCESS') {
@@ -98,7 +97,7 @@ const WORKER_CODE = `
 
       var transfers = [];
       var channels = [];
-      for (var s = 0; s < NUM_STEMS; s++) {
+      for (var s of e.data.indices) {
         var sL = new Float32Array(mod.HEAPF32.buffer, outs[s * 2], len);
         var sR = new Float32Array(mod.HEAPF32.buffer, outs[s * 2 + 1], len);
         var copyL = new Float32Array(sL);
@@ -228,7 +227,7 @@ async function initializeWorker(
   await workerRequest<WorkerMsg>(w, { msg: "ALLOC", maxLen: maxChunkLen }, [], "ALLOC_DONE", signal);
 }
 
-/** Serialize 12 same-length Float32Array channels into a single Blob. */
+/** Serialize selected stereo pairs of Float32Array channels into a single Blob. */
 function serializeChannels(channels: ArrayBuffer[]): Blob {
   return new Blob(channels.map(ab => new Uint8Array(ab)));
 }
@@ -237,8 +236,9 @@ function serializeChannels(channels: ArrayBuffer[]): Blob {
 async function deserializeStemChannels(
   blob: Blob,
   stemIndex: number,
+  stemCount: number,
 ): Promise<{ L: ArrayBuffer; R: ArrayBuffer }> {
-  const bytesPerCh = blob.size / NUM_CHANNELS;
+  const bytesPerCh = blob.size / (2 * stemCount);
   const baseL = stemIndex * 2 * bytesPerCh;
   const baseR = (stemIndex * 2 + 1) * bytesPerCh;
   return {
@@ -266,15 +266,14 @@ export interface SeparationProgress {
 }
 
 interface ChunkDesc {
-  L: Float32Array | null;
-  R: Float32Array | null;
+  inputEnd: number;
   inputStart: number;
   coreStart: number;
   coreEnd: number;
 }
 
 /**
- * Separate all 6 stems from a mixed AudioBuffer.
+ * Keep only the requested stereo outputs of the six-stem model.
  *
  * Audio is split into numWorkers chunks processed in parallel. Each worker loads
  * a memory-patched WASM binary (16 MB initial instead of 2 GB). Chunk results
@@ -284,15 +283,20 @@ interface ChunkDesc {
  * @param fetchAsset   Fetch a named separation model or runtime asset.
  * @param onProgress   Optional progress callback.
  * @param numWorkers   Number of parallel WASM workers per batch (default: DEFAULT_NUM_WORKERS).
- * @returns Record mapping each StemName to its separated AudioBuffer at 44 100 Hz.
+ * @returns Record mapping each selected stem to its separated AudioBuffer at 44 100 Hz.
  */
-export async function separateAll(
+export async function separateSelected(
   audioBuffer: AudioBuffer,
+  selected: StemName[],
   fetchAsset: (name: string) => Promise<ArrayBuffer>,
   onProgress?: (p: SeparationProgress) => void,
   numWorkers: number = DEFAULT_NUM_WORKERS,
   signal?: AbortSignal,
-): Promise<Record<StemName, AudioBuffer>> {
+): Promise<Partial<Record<StemName, AudioBuffer>>> {
+  const indices = selected.map(stem => STEM_NAMES.indexOf(stem));
+  if (!indices.length || indices.includes(-1) || new Set(indices).size !== indices.length) {
+    throw new Error("Invalid stem selection");
+  }
   signal?.throwIfAborted();
   const sessionId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -328,8 +332,7 @@ export async function separateAll(
     const inputStart = i === 0           ? 0           : coreStart - CROSSFADE_SAMPLES;
     const inputEnd   = i === nChunks - 1 ? totalFrames : coreEnd   + CROSSFADE_SAMPLES;
     return {
-      L: new Float32Array(ch0.subarray(inputStart, inputEnd)),
-      R: new Float32Array(ch1.subarray(inputStart, inputEnd)),
+      inputEnd,
       inputStart,
       coreStart,
       coreEnd,
@@ -337,10 +340,10 @@ export async function separateAll(
   });
 
   // ── 4. Create worker pool and process via work-stealing ────────────────
-  const actualWorkers = Math.min(numWorkers, nChunks);
+  const actualWorkers = Math.max(1, Math.min(numWorkers, nChunks));
   onProgress?.({ stage: "initializing", percent: 0 });
 
-  const maxChunkLen = Math.max(...chunks.map(c => c.L!.length));
+  const maxChunkLen = Math.max(...chunks.map(c => c.inputEnd - c.inputStart));
   const created: Worker[] = [];
   let doneCount = 0;
   let nextChunk = 0;
@@ -360,14 +363,12 @@ export async function separateAll(
         signal?.throwIfAborted();
         const idx = nextChunk++;
         const chunk = chunks[idx];
-        const L = new Float32Array(chunk.L!);
-        const R = new Float32Array(chunk.R!);
-        chunk.L = null;
-        chunk.R = null;
+        const L = ch0.slice(chunk.inputStart, chunk.inputEnd);
+        const R = ch1.slice(chunk.inputStart, chunk.inputEnd);
 
         const result = (await workerRequest<WorkerMsg>(
           w,
-          { msg: "PROCESS", leftChannel: L.buffer, rightChannel: R.buffer },
+          { msg: "PROCESS", indices, leftChannel: L.buffer, rightChannel: R.buffer },
           [L.buffer, R.buffer],
           "SEPARATED", signal,
         )) as { msg: "SEPARATED"; channels: ArrayBuffer[] };
@@ -378,7 +379,7 @@ export async function separateAll(
         );
 
         doneCount++;
-        onProgress?.({ stage: "separating", percent: Math.round(doneCount / nChunks * 100) });
+        onProgress?.({ stage: "separating", percent: Math.round(doneCount / nChunks * 90) });
       }
     }
 
@@ -394,13 +395,14 @@ export async function separateAll(
 
   // ── 5. Crossfade-assemble output per stem (read from IDB one chunk at a time)
   const CF = CROSSFADE_SAMPLES;
-  const stems = {} as Record<StemName, AudioBuffer>;
+  const stems: Partial<Record<StemName, AudioBuffer>> = {};
 
   try {
-    for (let s = 0; s < NUM_STEMS; s++) {
+    for (let s = 0; s < selected.length; s++) {
       signal?.throwIfAborted();
-      const outL = new Float32Array(totalFrames);
-      const outR = new Float32Array(totalFrames);
+      const outBuf = new AudioBuffer({ numberOfChannels: 2, length: totalFrames, sampleRate: DEMUCS_SAMPLE_RATE });
+      const outL = outBuf.getChannelData(0);
+      const outR = outBuf.getChannelData(1);
 
       for (let i = 0; i < nChunks; i++) {
         const { inputStart, coreStart, coreEnd } = chunks[i];
@@ -409,7 +411,7 @@ export async function separateAll(
 
         signal?.throwIfAborted();
         const blob = await getTemporary(`${CHUNK_IDB_PREFIX}${sessionId}_${i}`);
-        const { L: chL, R: chR } = await deserializeStemChannels(blob as Blob, s);
+        const { L: chL, R: chR } = await deserializeStemChannels(blob as Blob, s, selected.length);
         const resL = new Float32Array(chL);
         const resR = new Float32Array(chR);
 
@@ -441,11 +443,8 @@ export async function separateAll(
         }
       }
 
-      const outBuf = new OfflineAudioContext(2, totalFrames, DEMUCS_SAMPLE_RATE)
-        .createBuffer(2, totalFrames, DEMUCS_SAMPLE_RATE);
-      outBuf.copyToChannel(outL, 0);
-      outBuf.copyToChannel(outR, 1);
-      stems[STEM_NAMES[s]] = outBuf;
+      stems[selected[s]] = outBuf;
+      onProgress?.({ stage: "separating", percent: 90 + 10 * (s + 1) / selected.length });
     }
 
     return stems;
@@ -456,15 +455,22 @@ export async function separateAll(
   }
 }
 
-/**
- * Separate a single stem. Convenience wrapper around separateAll.
- */
+export async function separateAll(
+  audioBuffer: AudioBuffer,
+  fetchAsset: (name: string) => Promise<ArrayBuffer>,
+  onProgress?: (p: SeparationProgress) => void,
+  numWorkers = DEFAULT_NUM_WORKERS,
+  signal?: AbortSignal,
+): Promise<Record<StemName, AudioBuffer>> {
+  return await separateSelected(audioBuffer, STEM_NAMES, fetchAsset, onProgress, numWorkers, signal) as Record<StemName, AudioBuffer>;
+}
+
 export async function separateStem(
   audioBuffer: AudioBuffer,
   stem: StemName,
   fetchAsset: (name: string) => Promise<ArrayBuffer>,
   onProgress?: (p: SeparationProgress) => void,
 ): Promise<AudioBuffer> {
-  const all = await separateAll(audioBuffer, fetchAsset, onProgress);
-  return all[stem];
+  const result = await separateSelected(audioBuffer, [stem], fetchAsset, onProgress);
+  return result[stem]!;
 }

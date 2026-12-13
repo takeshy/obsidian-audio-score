@@ -50,6 +50,8 @@ export const DURATION_BEATS: Record<DurationType, number> = {
 
 /** A measure containing notes */
 export interface Measure {
+  /** Local quarter-note tempo for adaptive transcription. */
+  bpm?: number;
   /** Optional explicit timeline for tempo and meter changes. */
   startTime?: number;
   endTime?: number;
@@ -120,6 +122,12 @@ export const PITCH_RANGES: Record<PitchRange, { min: number; max: number }> = {
 
 /** Analysis settings */
 export interface AnalysisSettings {
+  pianoOnset: number;
+  pianoFrame: number;
+  /** 0–11 major, 12–23 minor, -1 automatic. */
+  keyOverride: number;
+  subdivisions: 0 | 4 | 8;
+  adaptiveTempo: boolean;
   /** Onset detection threshold (0-1) */
   onsetThreshold: number;
   /** Frame activation threshold (0-1) */
@@ -142,6 +150,11 @@ export interface AnalysisSettings {
 
 /** Default analysis settings */
 export const DEFAULT_SETTINGS: AnalysisSettings = {
+  pianoOnset: 0.3,
+  pianoFrame: 0.1,
+  keyOverride: -1,
+  subdivisions: 8,
+  adaptiveTempo: false,
   onsetThreshold: 0.5,
   frameThreshold: 0.3,
   minNoteDuration: 0.03,
