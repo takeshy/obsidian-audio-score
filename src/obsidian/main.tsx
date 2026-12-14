@@ -25,7 +25,7 @@ const notifyError = (error: unknown) => { new Notice(error instanceof Error ? er
 class SourcePicker extends FuzzySuggestModal<TFile> {
   constructor(app: App, private choose: (file: TFile) => void) {
     super(app);
-    this.setPlaceholder(japanese() ? "音声・楽譜・MIDI を検索…" : "Find audio, scores or MIDI…");
+    this.setPlaceholder(japanese() ? "オーディオ・楽譜・MIDI を検索…" : "Find audio, scores or MIDI…");
   }
   getItems() { return this.app.vault.getFiles().filter(file => accepted.has(file.extension.toLowerCase())); }
   getItemText(file: TFile) { return file.path; }

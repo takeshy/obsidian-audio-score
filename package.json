@@ -1,6 +1,6 @@
 {
   "name": "obsidian-audio-score",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Transcribe audio, view sheet music, and export MIDI and PDF in your vault.",
   "main": "main.js",
   "scripts": {
